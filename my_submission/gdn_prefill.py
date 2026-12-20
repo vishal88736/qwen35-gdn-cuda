@@ -146,11 +146,12 @@ def _gdn_scan_out_kernel(
         attn = tl.where(lower, qk * tl.math.exp2(diff), 0.0).to(tl.bfloat16)
 
         qd = q_bf * e_gc_bf[:, None]
-        o_c = tl.dot(qd, S_bf, out_dtype=tl.float32) + tl.dot(attn, vn_bf, out_dtype=tl.float32)
+        o_c = tl.dot(qd, S_bf, out_dtype=tl.float32)
+        o_c = tl.dot(attn, vn_bf, acc=o_c, out_dtype=tl.float32)
         tl.store(o_ptr + o_base + offs_t[:, None] * stride_o_t, o_c.to(tl.bfloat16), mask=mask_t[:, None])
 
         kd = k_bf2 * e_kd.to(tl.bfloat16)[:, None]
-        S = S * cd + tl.dot(tl.trans(kd), vn_bf, out_dtype=tl.float32)
+        S = tl.dot(tl.trans(kd), vn_bf, acc=S * cd, out_dtype=tl.float32)
 
     tl.store(S_out_ptr + bh * (D * D) + offs_d[:, None] * D + offs_v[None, :], S.to(S_out_ptr.dtype.element_ty))
 

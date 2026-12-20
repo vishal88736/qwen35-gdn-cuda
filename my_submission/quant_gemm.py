@@ -72,6 +72,12 @@ def w8a8_g128_gemm(a_q: torch.Tensor, a_sc: torch.Tensor, b_q: torch.Tensor, b_s
     N = b_q.shape[0]
     if N > 65536 and M <= 128:
         BM, BN, nw, ns = 64, 32, 4, 3
+    elif M <= 64:
+        # High-parallelism tiles for M<=64 decode (prevents SM starvation on 20-SM 4050 and 58-SM L4).
+        if N >= 4096 and K == 1024:
+            BM, BN, nw, ns = 64, 64, 4, 3
+        else:
+            BM, BN, nw, ns = 32, 32, 2, 3
     elif N >= 4096 and K == 1024:
         BM, BN, nw, ns = 64, 128, 4, 3
     else:
