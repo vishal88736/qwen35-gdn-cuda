@@ -1,12 +1,14 @@
-"""Stage 5C: SageAttention-style INT8 QK^T causal prefill kernel for Qwen3.5-0.8B.
+"""Stage 6D: SageAttention2-style INT8 QK^T + FP8 E4M3 PV causal prefill kernel.
 
-Design:
+Design (specialized for Qwen3.5-0.8B full-attention head_dim=256, 4:1 GQA):
 - Exact per-channel K-smoothing: subtracts k_mean[b, kv_h, d] = mean_t K[b, kv_h, t, d]
   in FP32 before symmetric INT8 quantization (cancels identically in causal softmax).
 - Per-row INT8 quantization for Q and smoothed K (folds 256^-0.5 * log2(e) into q_sc).
-- Triton INT8 Tensor Core QK^T (int32 acc, D=256 split into two 128-wide dots) +
-  online exp2 FP32 softmax + BF16 P @ V (FP32 acc), 4:1 GQA head mapping, heaviest-first
-  causal block scheduling.
+- Per-channel FP8 E4M3 quantization + transpose of V -> V_fp8_t [B, H_KV, 256, T]
+  (col-major layout for native Ada sm_89 FP8 Tensor Core P @ V; v_sc / 448 applied once
+  in the epilogue).
+- Triton INT8 QK^T (int32 acc, split-D=128) + online exp2 FP32 softmax + FP8 P @ V
+  (FP32 acc), BM=128, BN=64, nw=8, ns=2, heaviest-first causal scheduling.
 """
 import torch
 import triton
@@ -59,10 +61,30 @@ def _sage_quant_k_smooth_row_kernel(
 
 
 @triton.jit
-def _sage_attn_prefill_gqa_kernel(
+def _sage_quant_v_trans_fp8_kernel(
+    V, V_sc, V_fp8_t, T,
+    BT: tl.constexpr, BD: tl.constexpr,
+):
+    pid_t = tl.program_id(0)
+    pid_d = tl.program_id(1)
+    pid_bkv = tl.program_id(2).to(tl.int64)
+    offs_t = pid_t * BT + tl.arange(0, BT)
+    offs_d = pid_d * BD + tl.arange(0, BD)
+    mt = offs_t < T
+    sc = tl.load(V_sc + pid_bkv * 256 + offs_d)
+    inv_sc = tl.where(sc > 0.0, 1.0 / sc, 0.0)
+    base = pid_bkv * T * 256
+    v = tl.load(V + base + offs_t[:, None].to(tl.int64) * 256 + offs_d[None, :], mask=mt[:, None], other=0.0).to(tl.float32)
+    vf = tl.clamp(v * inv_sc[None, :], -448.0, 448.0).to(tl.float8e4nv)
+    tl.store(V_fp8_t + base + offs_d[:, None].to(tl.int64) * T + offs_t[None, :], tl.trans(vf), mask=mt[None, :])
+
+
+@triton.jit
+def _sage2_attn_prefill_gqa_kernel(
     Q_i8, Q_sc,
     K_i8, K_sc,
-    V, Out,
+    V_fp8_t, V_sc,
+    Out,
     T, num_m_blocks,
     H_Q: tl.constexpr,
     H_KV: tl.constexpr,
@@ -87,12 +109,12 @@ def _sage_attn_prefill_gqa_kernel(
     qs_base = pid_bh * T
     ks_base = pid_bkv * T
 
+    mm = offs_m < T
     if EVEN_T:
         q0 = tl.load(Q_i8 + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d0[None, :])
         q1 = tl.load(Q_i8 + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d1[None, :])
         q_sc = tl.load(Q_sc + qs_base + offs_m)
     else:
-        mm = offs_m < T
         q0 = tl.load(Q_i8 + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d0[None, :], mask=mm[:, None], other=0)
         q1 = tl.load(Q_i8 + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d1[None, :], mask=mm[:, None], other=0)
         q_sc = tl.load(Q_sc + qs_base + offs_m, mask=mm, other=0.0)
@@ -123,12 +145,12 @@ def _sage_attn_prefill_gqa_kernel(
         l_i = l_i * alpha + tl.sum(p, axis=1)
         acc0 *= alpha[:, None]
         acc1 *= alpha[:, None]
-        p_bf = p.to(tl.bfloat16)
+        p_fp8 = (p * 448.0).to(tl.float8e4nv)
 
-        v0 = tl.load(V + kv_base + off_n64 + offs_d0[None, :])
-        acc0 = tl.dot(p_bf, v0, acc=acc0, out_dtype=tl.float32)
-        v1 = tl.load(V + kv_base + off_n64 + offs_d1[None, :])
-        acc1 = tl.dot(p_bf, v1, acc=acc1, out_dtype=tl.float32)
+        vt0 = tl.load(V_fp8_t + kv_base + offs_d0[:, None].to(tl.int64) * T + offs_n[None, :])
+        acc0 = tl.dot(p_fp8, tl.trans(vt0), acc=acc0, out_dtype=tl.float32)
+        vt1 = tl.load(V_fp8_t + kv_base + offs_d1[:, None].to(tl.int64) * T + offs_n[None, :])
+        acc1 = tl.dot(p_fp8, tl.trans(vt1), acc=acc1, out_dtype=tl.float32)
         m_i = m_ij
 
     # Diagonal causal KV blocks.
@@ -159,27 +181,28 @@ def _sage_attn_prefill_gqa_kernel(
         l_i = l_i * alpha + tl.sum(p, axis=1)
         acc0 *= alpha[:, None]
         acc1 *= alpha[:, None]
-        p_bf = p.to(tl.bfloat16)
+        p_fp8 = (p * 448.0).to(tl.float8e4nv)
 
         if EVEN_T:
-            v0 = tl.load(V + kv_base + off_n64 + offs_d0[None, :])
-            v1 = tl.load(V + kv_base + off_n64 + offs_d1[None, :])
+            vt0 = tl.load(V_fp8_t + kv_base + offs_d0[:, None].to(tl.int64) * T + offs_n[None, :])
+            vt1 = tl.load(V_fp8_t + kv_base + offs_d1[:, None].to(tl.int64) * T + offs_n[None, :])
         else:
             mn = offs_n < T
-            v0 = tl.load(V + kv_base + off_n64 + offs_d0[None, :], mask=mn[:, None], other=0.0)
-            v1 = tl.load(V + kv_base + off_n64 + offs_d1[None, :], mask=mn[:, None], other=0.0)
-        acc0 = tl.dot(p_bf, v0, acc=acc0, out_dtype=tl.float32)
-        acc1 = tl.dot(p_bf, v1, acc=acc1, out_dtype=tl.float32)
+            vt0 = tl.load(V_fp8_t + kv_base + offs_d0[:, None].to(tl.int64) * T + offs_n[None, :], mask=mn[None, :], other=0.0)
+            vt1 = tl.load(V_fp8_t + kv_base + offs_d1[:, None].to(tl.int64) * T + offs_n[None, :], mask=mn[None, :], other=0.0)
+        acc0 = tl.dot(p_fp8, tl.trans(vt0), acc=acc0, out_dtype=tl.float32)
+        acc1 = tl.dot(p_fp8, tl.trans(vt1), acc=acc1, out_dtype=tl.float32)
         m_i = m_ij
 
-    inv_l = tl.where(l_i > 0.0, 1.0 / l_i, 0.0)
-    acc0 = (acc0 * inv_l[:, None]).to(tl.bfloat16)
-    acc1 = (acc1 * inv_l[:, None]).to(tl.bfloat16)
+    vs0 = tl.load(V_sc + pid_bkv * 256 + offs_d0)
+    vs1 = tl.load(V_sc + pid_bkv * 256 + offs_d1)
+    inv_l = tl.where(l_i > 0.0, (1.0 / 448.0) / l_i, 0.0)
+    acc0 = (acc0 * (inv_l[:, None] * vs0[None, :])).to(tl.bfloat16)
+    acc1 = (acc1 * (inv_l[:, None] * vs1[None, :])).to(tl.bfloat16)
     if EVEN_T:
         tl.store(Out + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d0[None, :], acc0)
         tl.store(Out + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d1[None, :], acc1)
     else:
-        mm = offs_m < T
         tl.store(Out + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d0[None, :], acc0, mask=mm[:, None])
         tl.store(Out + q_base + offs_m[:, None].to(tl.int64) * 256 + offs_d1[None, :], acc1, mask=mm[:, None])
 
@@ -192,6 +215,7 @@ def sage_attn_prefill_gqa(
     q_sc: torch.Tensor | None = None,
     k_i8: torch.Tensor | None = None,
     k_sc: torch.Tensor | None = None,
+    v_fp8_t: torch.Tensor | None = None,
     out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     B, H_Q, T, D = q.shape
@@ -205,10 +229,13 @@ def sage_attn_prefill_gqa(
         k_i8 = torch.empty((B, H_KV, T, D), device=k.device, dtype=torch.int8)
     if k_sc is None:
         k_sc = torch.empty((B, H_KV, T), device=k.device, dtype=torch.float32)
+    if v_fp8_t is None:
+        v_fp8_t = torch.empty((B, H_KV, D, T), device=v.device, dtype=torch.float8_e4m3fn)
     if out is None:
         out = torch.empty_like(q)
 
     k_mean = k.mean(dim=2, dtype=torch.float32)
+    v_sc = v.abs().amax(dim=2).float().clamp(min=1e-12) / 448.0
     bm_r = 4
     _sage_quant_q_row_kernel[(triton.cdiv(T, bm_r), B * H_Q)](
         q, q_i8, q_sc, T, BM_R=bm_r, SCALE=_LOG2E_SCALE, num_warps=4,
@@ -216,10 +243,13 @@ def sage_attn_prefill_gqa(
     _sage_quant_k_smooth_row_kernel[(triton.cdiv(T, bm_r), B * H_KV)](
         k, k_mean, k_i8, k_sc, T, BM_R=bm_r, num_warps=4,
     )
+    _sage_quant_v_trans_fp8_kernel[(triton.cdiv(T, 32), 256 // 32, B * H_KV)](
+        v, v_sc, v_fp8_t, T, BT=32, BD=32, num_warps=4,
+    )
     bm, bn = 128, 64
     num_m = triton.cdiv(T, bm)
-    _sage_attn_prefill_gqa_kernel[(num_m, B * H_Q)](
-        q_i8, q_sc, k_i8, k_sc, v, out,
+    _sage2_attn_prefill_gqa_kernel[(num_m, B * H_Q)](
+        q_i8, q_sc, k_i8, k_sc, v_fp8_t, v_sc, out,
         T, num_m,
         H_Q=H_Q, H_KV=H_KV, GROUP=H_Q // H_KV,
         BM=bm, BN=bn, EVEN_T=(T % bm == 0 and T % bn == 0),

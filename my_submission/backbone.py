@@ -48,6 +48,8 @@ for _fn in (
     "attn_decode_gqa_gated_q8_launch",
     "fwht_1024_copy_launch",
     "w6a16_g128_lm_gemv_launch",
+    "pack_ssm_fp12_launch",
+    "gdn_decode_strided_fp12_launch",
 ):
     getattr(_bk_lib, _fn).restype = ctypes.c_int
 
@@ -237,6 +239,8 @@ class Backbone:
         self.cache_v_sc = None
         self.conv_states = None
         self.ssm_states = None
+        self.ssm_hi8 = None
+        self.ssm_lo4 = None
         self.pos_buf = None
         self.decode_ids_buf = None
         self.decode_logits_buf = None
@@ -244,6 +248,8 @@ class Backbone:
         self.lm_x_rot = None
         self.lm_act_q = None
         self.lm_act_sc = None
+        self.d_act_q_flat = None
+        self.d_act_sc_flat = None
         self.h_buf = None
         self.norm_buf = None
         self.res_buf = None
@@ -278,6 +284,8 @@ class Backbone:
         self.cache_v_sc = None
         self.conv_states = None
         self.ssm_states = None
+        self.ssm_hi8 = None
+        self.ssm_lo4 = None
         self.pos_buf = None
         self.decode_ids_buf = None
         self.decode_logits_buf = None
@@ -285,6 +293,8 @@ class Backbone:
         self.lm_x_rot = None
         self.lm_act_q = None
         self.lm_act_sc = None
+        self.d_act_q_flat = None
+        self.d_act_sc_flat = None
         self.h_buf = None
         self.norm_buf = None
         self.res_buf = None
@@ -320,8 +330,16 @@ class Backbone:
         self.cache_k_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.cache_v_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.conv_states = [torch.empty((B, d.conv_dim, d.conv_k), device=dev, dtype=dt) for _ in range(n_gdn)]
-        # FP16 SSM state (max |S| ~ 14.17 vs 65,504; FP32 math in registers).
-        self.ssm_states = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
+        # Use zero-scale 8+4 split FP12 (E5M6) SSM state at B>=64 (-25% traffic & -151 MB VRAM);
+        # keep exact FP16 SSM state for B<64 (preserves dev=0.9860 / KL=1.73e-3).
+        if B >= 64:
+            self.ssm_states = None
+            self.ssm_hi8 = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.uint8) for _ in range(n_gdn)]
+            self.ssm_lo4 = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv // 2), device=dev, dtype=torch.uint8) for _ in range(n_gdn)]
+        else:
+            self.ssm_states = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
+            self.ssm_hi8 = None
+            self.ssm_lo4 = None
 
         self.pos_buf = torch.empty((1,), device=dev, dtype=torch.int32)
         self.decode_ids_buf = torch.empty((B,), device=dev, dtype=torch.int64)
@@ -330,6 +348,8 @@ class Backbone:
         self.lm_x_rot = torch.empty((B, d.hidden), device=dev, dtype=dt)
         self.lm_act_q = torch.empty((B, d.hidden), device=dev, dtype=torch.int8) if B >= 64 else None
         self.lm_act_sc = torch.empty((B, d.hidden // 128), device=dev, dtype=torch.float32) if B >= 64 else None
+        self.d_act_q_flat = torch.empty((B * d.intermediate,), device=dev, dtype=torch.int8) if B >= 64 else None
+        self.d_act_sc_flat = torch.empty((B * (d.intermediate // 128),), device=dev, dtype=torch.float32) if B >= 64 else None
 
         self.h_buf = torch.empty((B, d.hidden), device=dev, dtype=dt)
         self.norm_buf = torch.empty((B, d.hidden), device=dev, dtype=dt)
@@ -384,6 +404,8 @@ class Backbone:
         mlp_act_sc = act_sc_flat.view(N, d.intermediate // 128)
 
         qkv_c = torch.empty((B, T, C), device=dev, dtype=dt)
+        use_fp12 = self.ssm_hi8 is not None
+        ssm_tmp = torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) if use_fp12 else None
         ba_buf = torch.empty((N, 2 * d.lin_heads), device=dev, dtype=dt)
         b_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
         a_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
@@ -396,6 +418,7 @@ class Backbone:
             sage_q_sc = torch.empty((B, d.n_heads, T), device=dev, dtype=torch.float32)
             sage_k_i8 = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=torch.int8)
             sage_k_sc = torch.empty((B, d.n_kv_heads, T), device=dev, dtype=torch.float32)
+            sage_v_fp8_t = torch.empty((B, d.n_kv_heads, d.head_dim, T), device=dev, dtype=torch.float8_e4m3fn)
         res_tmp = torch.empty_like(h)
 
         # Layer 0 is GDN, so emit both Q8 and BF16 (both H_128-rotated; w_ba is rotated too).
@@ -414,7 +437,6 @@ class Backbone:
             if L["type"] == "linear_attention":
                 slot = L["slot"]
                 cs_sub = self.conv_states[slot][b0:b1]
-                ss_sub = self.ssm_states[slot][b0:b1]
                 w8a8_g128_gemm(norm_q, norm_sc, L["w_qkvz_q"], L["w_qkvz_sc"], gdn_packed)
                 torch.mm(norm_bf, L["w_ba_t"], out=ba_buf)
                 _check(
@@ -431,9 +453,21 @@ class Backbone:
                     ),
                     "extract_ba_prefill_launch",
                 )
-                o_gdn, _ = gdn_prefill_fast(
-                    qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=ss_sub
-                )
+                if use_fp12:
+                    o_gdn, _ = gdn_prefill_fast(
+                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=ssm_tmp
+                    )
+                    _check(
+                        _bk_lib.pack_ssm_fp12_launch(
+                            ptr(ssm_tmp), ptr(self.ssm_hi8[slot][b0:b1]), ptr(self.ssm_lo4[slot][b0:b1]),
+                            ctypes.c_int64(ssm_tmp.numel()), s,
+                        ),
+                        "pack_ssm_fp12_launch",
+                    )
+                else:
+                    o_gdn, _ = gdn_prefill_fast(
+                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
+                    )
                 _check(
                     _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
                         ptr(o_gdn), ptr(gdn_packed), ptr(L["norm_w"]), ptr(y_gdn_q), ptr(y_gdn_sc),
@@ -463,7 +497,7 @@ class Backbone:
                 if use_sage:
                     # q_attn is fully consumed by INT8 quant before kernel writes out, so alias out=q_attn (-134 MB at 8x4096).
                     sdpa_out = sage_attn_prefill_gqa(
-                        q_attn, k_tmp, v_tmp, sage_q_i8, sage_q_sc, sage_k_i8, sage_k_sc, q_attn
+                        q_attn, k_tmp, v_tmp, sage_q_i8, sage_q_sc, sage_k_i8, sage_k_sc, sage_v_fp8_t, q_attn
                     )
                 else:
                     sdpa_out = F.scaled_dot_product_attention(
@@ -596,24 +630,46 @@ class Backbone:
         h = self.h_buf
         norm_buf = self.norm_buf
         res_buf = self.res_buf
+        use_w8a8 = B >= 64
+        if use_w8a8:
+            nq = self.lm_act_q
+            nsc = self.lm_act_sc
+            aq = self.d_act_q_flat.view(B, d.intermediate)
+            asc = self.d_act_sc_flat.view(B, d.intermediate // 128)
+            yq = self.d_act_q_flat[: B * (d.lin_heads * d.lin_dv)].view(B, d.lin_heads * d.lin_dv)
+            ysc = self.d_act_sc_flat[: B * d.lin_heads].view(B, d.lin_heads)
 
         _check(
             _bk_lib.embed_gather_1024_launch(ptr(self.decode_ids_buf), ptr(self.embed), ptr(h), ctypes.c_int(B), s),
             "embed_gather_1024_launch",
         )
-        _check(
-            _bk_lib.rmsnorm_1024_launch(
-                ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_buf),
-                ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
-            ),
-            "rmsnorm_1024_launch",
-        )
+        if use_w8a8:
+            l0_gdn = self.layers[0]["type"] == "linear_attention"
+            _check(
+                _bk_lib.rmsnorm_1024_q8_g128_launch(
+                    ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(nq), ptr(nsc),
+                    ptr(norm_buf) if l0_gdn else _NULL,
+                    ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
+                ),
+                "rmsnorm_1024_q8_g128_launch",
+            )
+        else:
+            _check(
+                _bk_lib.rmsnorm_1024_launch(
+                    ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_buf),
+                    ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
+                ),
+                "rmsnorm_1024_launch",
+            )
 
         n_layers = len(self.layers)
         for i, L in enumerate(self.layers):
             if L["type"] == "linear_attention":
                 slot = L["slot"]
-                self._decode_lin(norm_buf, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed, B, _GDN_QKVZ_STRIDE, H, s)
+                if use_w8a8:
+                    w8a8_g128_gemm(nq, nsc, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed)
+                else:
+                    self._decode_lin(norm_buf, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed, B, _GDN_QKVZ_STRIDE, H, s)
                 torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
                 _check(
                     _bk_lib.conv1d_decode_strided_launch(
@@ -622,26 +678,50 @@ class Backbone:
                     ),
                     "conv1d_decode_strided_launch",
                 )
-                _check(
-                    _bk_lib.gdn_decode_strided_fp16_launch(
-                        ptr(self.q1_buf), _NULL, ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
-                        ptr(self.ssm_states[slot]), ptr(self.gdn_o),
-                        ctypes.c_int(B), ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0), s,
-                    ),
-                    "gdn_decode_strided_fp16_launch",
-                )
-                _check(
-                    _bk_lib.gated_rmsnorm_strided_launch(
-                        ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(self.gdn_y),
-                        ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
-                        ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
-                    ),
-                    "gated_rmsnorm_strided_launch",
-                )
-                self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
+                if self.ssm_hi8 is not None:
+                    _check(
+                        _bk_lib.gdn_decode_strided_fp12_launch(
+                            ptr(self.q1_buf), ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
+                            ptr(self.ssm_hi8[slot]), ptr(self.ssm_lo4[slot]), ptr(self.gdn_o),
+                            ctypes.c_int(B), s,
+                        ),
+                        "gdn_decode_strided_fp12_launch",
+                    )
+                else:
+                    _check(
+                        _bk_lib.gdn_decode_strided_fp16_launch(
+                            ptr(self.q1_buf), _NULL, ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
+                            ptr(self.ssm_states[slot]), ptr(self.gdn_o),
+                            ctypes.c_int(B), ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0), s,
+                        ),
+                        "gdn_decode_strided_fp16_launch",
+                    )
+                if use_w8a8:
+                    _check(
+                        _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
+                            ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(yq), ptr(ysc),
+                            ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                        ),
+                        "gated_rmsnorm_strided_q8_g128_launch",
+                    )
+                    w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
+                else:
+                    _check(
+                        _bk_lib.gated_rmsnorm_strided_launch(
+                            ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(self.gdn_y),
+                            ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                        ),
+                        "gated_rmsnorm_strided_launch",
+                    )
+                    self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
             else:
                 slot = L["slot"]
-                self._decode_lin(norm_buf, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed, B, _ATTN_QKV_STRIDE, H, s)
+                if use_w8a8:
+                    w8a8_g128_gemm(nq, nsc, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed)
+                else:
+                    self._decode_lin(norm_buf, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed, B, _ATTN_QKV_STRIDE, H, s)
                 _check(
                     _bk_lib.attn_prep_decode_q8_launch(
                         ptr(self.attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
@@ -666,29 +746,42 @@ class Backbone:
                 )
                 self._decode_lin(self.attn_out, L["w_o_q"], L["w_o_sc"], res_buf, B, H, d.n_heads * d.head_dim, s)
 
-            _check(
-                _bk_lib.add_rmsnorm_1024_launch(
-                    ptr(h), ptr(res_buf), ptr(L["post_norm_p1"]), ptr(norm_buf),
-                    ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
-                ),
-                "add_rmsnorm_1024_launch",
-            )
-
-            self._decode_lin(norm_buf, L["w_gu_q"], L["w_gu_sc"], self.mlp_gu, B, 2 * d.intermediate, H, s)
-            _check(
-                _bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s),
-                "swiglu_packed_launch",
-            )
-            self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
+            if use_w8a8:
+                _check(
+                    _bk_lib.add_rmsnorm_1024_q8_g128_launch(
+                        ptr(h), ptr(res_buf), ptr(L["post_norm_p1"]), ptr(nq), ptr(nsc), _NULL,
+                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
+                    ),
+                    "add_rmsnorm_1024_q8_g128_launch",
+                )
+                w8a8_g128_mlp_swiglu_h128_q8(
+                    nq, nsc, L["wg_q"], L["wg_sc"], L["wu_q"], L["wu_sc"], self.h128_sign_bf, aq, asc,
+                )
+                w8a8_g128_gemm(aq, asc, L["w_dn_q"], L["w_dn_sc"], res_buf)
+            else:
+                _check(
+                    _bk_lib.add_rmsnorm_1024_launch(
+                        ptr(h), ptr(res_buf), ptr(L["post_norm_p1"]), ptr(norm_buf),
+                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
+                    ),
+                    "add_rmsnorm_1024_launch",
+                )
+                self._decode_lin(norm_buf, L["w_gu_q"], L["w_gu_sc"], self.mlp_gu, B, 2 * d.intermediate, H, s)
+                _check(
+                    _bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s),
+                    "swiglu_packed_launch",
+                )
+                self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
 
             next_norm = self.layers[i + 1]["in_norm_p1"] if (i + 1 < n_layers) else self.final_norm_p1
             rot_next = 1 if (i + 1 < n_layers) else 0
-            if i + 1 == n_layers and B >= 64:
+            if use_w8a8:
+                need_bf = (i + 1 == n_layers) or (self.layers[i + 1]["type"] == "linear_attention")
                 _check(
                     _bk_lib.add_rmsnorm_1024_q8_g128_launch(
                         ptr(h), ptr(res_buf), ptr(next_norm),
-                        ptr(self.lm_act_q), ptr(self.lm_act_sc), ptr(norm_buf),
-                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
+                        ptr(nq), ptr(nsc), ptr(norm_buf) if need_bf else _NULL,
+                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(rot_next), s,
                     ),
                     "add_rmsnorm_1024_q8_g128_launch",
                 )
