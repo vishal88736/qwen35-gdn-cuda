@@ -1658,6 +1658,219 @@ extern "C" int lm_rerank_bf16_launch(
     return static_cast<int>(cudaGetLastError());
 }
 
+// Single-pass smem-cached LM rerank for B >= 8: reads logits [B, V] from HBM once
+// (31.8 MB vs 63.6 MB at B=64) by staging each contiguous chunk (15.5 KB at V=248320)
+// in shared memory; guarantees exact candidates because local_max <= global_max.
+namespace {
+
+constexpr int R1_KLOC = 32;
+constexpr int R1_MAX_CHUNK = 8192;
+
+struct alignas(8) r1_cand_t {
+    int32_t col;
+    float val;
+};
+
+__device__ __forceinline__ float r1_dot_coop_1024(
+    const __nv_bfloat16* w_row, const __nv_bfloat16* sx, int tid, int warp_id, int lane, float s_red[4]
+) {
+    if (tid < 128) {
+        const bf16x8 wv = *reinterpret_cast<const bf16x8*>(w_row + tid * 8);
+        const bf16x8 xv = *reinterpret_cast<const bf16x8*>(sx + tid * 8);
+        const __nv_bfloat162* w2 = reinterpret_cast<const __nv_bfloat162*>(wv.v);
+        const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+        float part = 0.0f;
+        #pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            float2 fw = __bfloat1622float2(w2[i]);
+            float2 fx = __bfloat1622float2(x2[i]);
+            part = fmaf(fw.x, fx.x, part);
+            part = fmaf(fw.y, fx.y, part);
+        }
+        part = warp_sum(part);
+        if (lane == 0) s_red[warp_id] = part;
+    }
+    __syncthreads();
+    return s_red[0] + s_red[1] + s_red[2] + s_red[3];
+}
+
+__global__ void lm_rerank_1pass_s1_kernel(
+    const __nv_bfloat16* __restrict__ logits,
+    float* __restrict__ chunk_max,
+    int32_t* __restrict__ chunk_cnt,
+    r1_cand_t* __restrict__ cands,
+    int V,
+    float margin
+) {
+    const int b = blockIdx.x;
+    const int c = blockIdx.y;
+    const int tid = threadIdx.x;
+    const int warp_id = tid >> 5;
+    const int lane = tid & 31;
+
+    const int n_vec = V >> 3;
+    const int v0 = (c * n_vec) / LM_CHUNKS;
+    const int v1 = ((c + 1) * n_vec) / LM_CHUNKS;
+    const int len_vec = v1 - v0;
+    const int col0 = v0 << 3;
+
+    __shared__ alignas(16) __nv_bfloat16 s_buf[R1_MAX_CHUNK];
+    __shared__ float s_wmax[8];
+    __shared__ float s_thr;
+    __shared__ int s_cnt;
+
+    const __nv_bfloat16* row = logits + static_cast<int64_t>(b) * V + col0;
+    float mx = -INFINITY;
+    for (int i = tid; i < len_vec; i += 256) {
+        const bf16x8 v = *reinterpret_cast<const bf16x8*>(row + (i << 3));
+        *reinterpret_cast<bf16x8*>(s_buf + (i << 3)) = v;
+        const __nv_bfloat162* vp = reinterpret_cast<const __nv_bfloat162*>(v.v);
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            float2 f = __bfloat1622float2(vp[j]);
+            mx = fmaxf(mx, fmaxf(f.x, f.y));
+        }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    if (lane == 0) s_wmax[warp_id] = mx;
+    __syncthreads();
+
+    if (warp_id == 0) {
+        float wmx = (lane < 8) ? s_wmax[lane] : -INFINITY;
+        #pragma unroll
+        for (int off = 4; off > 0; off >>= 1) wmx = fmaxf(wmx, __shfl_xor_sync(0xffffffffu, wmx, off));
+        if (lane == 0) {
+            chunk_max[b * LM_CHUNKS + c] = wmx;
+            s_thr = wmx - margin;
+            s_cnt = 0;
+        }
+    }
+    __syncthreads();
+
+    const float thr = s_thr;
+    r1_cand_t* out_cands = cands + (static_cast<int64_t>(b) * LM_CHUNKS + c) * R1_KLOC;
+    for (int i = tid; i < len_vec; i += 256) {
+        const bf16x8 v = *reinterpret_cast<const bf16x8*>(s_buf + (i << 3));
+        const __nv_bfloat162* vp = reinterpret_cast<const __nv_bfloat162*>(v.v);
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            float2 f = __bfloat1622float2(vp[j]);
+            if (f.x >= thr) {
+                int slot = atomicAdd(&s_cnt, 1);
+                if (slot < R1_KLOC) out_cands[slot] = {col0 + (i << 3) + 2 * j, f.x};
+            }
+            if (f.y >= thr) {
+                int slot = atomicAdd(&s_cnt, 1);
+                if (slot < R1_KLOC) out_cands[slot] = {col0 + (i << 3) + 2 * j + 1, f.y};
+            }
+        }
+    }
+    __syncthreads();
+    if (tid == 0) chunk_cnt[b * LM_CHUNKS + c] = (s_cnt <= R1_KLOC) ? s_cnt : -1;
+}
+
+__global__ void lm_rerank_1pass_s2_kernel(
+    const __nv_bfloat16* __restrict__ x,
+    const __nv_bfloat16* __restrict__ embed,
+    const float* __restrict__ chunk_max,
+    const int32_t* __restrict__ chunk_cnt,
+    const r1_cand_t* __restrict__ cands,
+    __nv_bfloat16* __restrict__ logits,
+    int V,
+    float margin
+) {
+    const int b = blockIdx.x;
+    const int tid = threadIdx.x;
+    const int warp_id = tid >> 5;
+    const int lane = tid & 31;
+
+    __shared__ float s_gmax;
+    __shared__ float s_cmax[LM_CHUNKS];
+    __shared__ int s_ccnt[LM_CHUNKS];
+    __shared__ alignas(16) __nv_bfloat16 sx[1024];
+    __shared__ float s_red[4];
+    __shared__ int s_hit;
+
+    if (tid < LM_CHUNKS) {
+        float m = chunk_max[b * LM_CHUNKS + tid];
+        s_cmax[tid] = m;
+        s_ccnt[tid] = chunk_cnt[b * LM_CHUNKS + tid];
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, off));
+        if (tid == 0) s_gmax = m;
+    }
+    *reinterpret_cast<bf16x8*>(sx + tid * 8) = *reinterpret_cast<const bf16x8*>(x + static_cast<int64_t>(b) * 1024 + tid * 8);
+    __syncthreads();
+
+    const float thr = s_gmax - margin;
+    __nv_bfloat16* row = logits + static_cast<int64_t>(b) * V;
+    const int n_vec = V >> 3;
+
+    for (int c = 0; c < LM_CHUNKS; ++c) {
+        if (s_cmax[c] < thr) continue;
+        const int cnt = s_ccnt[c];
+        if (cnt >= 0) {
+            const r1_cand_t* cl = cands + (static_cast<int64_t>(b) * LM_CHUNKS + c) * R1_KLOC;
+            for (int ci = 0; ci < cnt; ++ci) {
+                const r1_cand_t cd = cl[ci];
+                if (cd.val < thr) continue;
+                const float dot = r1_dot_coop_1024(embed + static_cast<int64_t>(cd.col) * 1024, sx, tid, warp_id, lane, s_red);
+                if (tid == 0) row[cd.col] = __float2bfloat16_rn(dot);
+                __syncthreads();
+            }
+        } else {
+            // Exact fallback using identical cooperative dot order when > R1_KLOC local candidates occur.
+            const int col0 = ((c * n_vec) / LM_CHUNKS) << 3;
+            const int col1 = (((c + 1) * n_vec) / LM_CHUNKS) << 3;
+            for (int col = col0; col < col1; ++col) {
+                if (tid == 0) s_hit = (__bfloat162float(row[col]) >= thr) ? 1 : 0;
+                __syncthreads();
+                if (s_hit) {
+                    const float dot = r1_dot_coop_1024(embed + static_cast<int64_t>(col) * 1024, sx, tid, warp_id, lane, s_red);
+                    if (tid == 0) row[col] = __float2bfloat16_rn(dot);
+                    __syncthreads();
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+extern "C" int lm_rerank_bf16_1pass_launch(
+    const void* x, const void* embed, void* chunk_max, void* chunk_cnt, void* cands, void* logits,
+    int B, int V, float margin, void* stream
+) {
+    if (B <= 0 || V <= 0) return 0;
+    const int n_vec = V >> 3;
+    const int max_chunk_elems = ((n_vec + LM_CHUNKS - 1) / LM_CHUNKS) << 3;
+    if ((V & 7) != 0 || max_chunk_elems > R1_MAX_CHUNK) {
+        return lm_rerank_bf16_launch(x, embed, chunk_max, logits, B, V, margin, stream);
+    }
+    cudaStream_t s = reinterpret_cast<cudaStream_t>(stream);
+    dim3 g1(static_cast<unsigned int>(B), LM_CHUNKS);
+    lm_rerank_1pass_s1_kernel<<<g1, 256, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(logits),
+        reinterpret_cast<float*>(chunk_max),
+        reinterpret_cast<int32_t*>(chunk_cnt),
+        reinterpret_cast<r1_cand_t*>(cands),
+        V, margin
+    );
+    int err = static_cast<int>(cudaGetLastError());
+    if (err != 0) return err;
+    lm_rerank_1pass_s2_kernel<<<static_cast<unsigned int>(B), 128, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(x),
+        reinterpret_cast<const __nv_bfloat16*>(embed),
+        reinterpret_cast<const float*>(chunk_max),
+        reinterpret_cast<const int32_t*>(chunk_cnt),
+        reinterpret_cast<const r1_cand_t*>(cands),
+        reinterpret_cast<__nv_bfloat16*>(logits),
+        V, margin
+    );
+    return static_cast<int>(cudaGetLastError());
+}
+
 // ============================================================================
 // Stage 4C Exp 2: Group-64 Symmetric INT8 KV Cache (256 dims = 4 groups of 64)
 // Scales stored in BF16 (no underflow/overflow; 3.1% overhead vs 2x KV saving).
@@ -2418,76 +2631,83 @@ __global__ void gdn_decode_strided_win32_fp16_kernel(
     }
 }
 
-__global__ void gdn_win32_flush_if_full_kernel(
-    __half* __restrict__ s0,
-    const __half* __restrict__ win_k,
-    const __half* __restrict__ win_u,
-    const float* __restrict__ win_g,
-    const int32_t* __restrict__ win_pos
+__global__ void gdn_win32_flush_all18_kernel(
+    __half* __restrict__ s0_all,
+    const __half* __restrict__ win_k_all,
+    const __half* __restrict__ win_u_all,
+    const float* __restrict__ win_g_all,
+    const int32_t* __restrict__ win_pos,
+    int total_bh
 ) {
     if (win_pos[0] != GDN_WIN_W - 1) return;
     constexpr int D = 128;
-    const int v_tile = blockIdx.x & 3;
-    const int64_t bh = blockIdx.x >> 2;
     const int tid = threadIdx.x;
     const int vx = tid & 3;
     const int ky = tid >> 2;
-    const int v_col = v_tile * 32 + vx * 8;
 
     __shared__ float s_dec[GDN_WIN_W];
     __shared__ float4 s_wu[GDN_WIN_W][8];
     __shared__ float s_wk[GDN_WIN_W][D];
 
-    const float g_last = win_g[bh * GDN_WIN_W + (GDN_WIN_W - 1)];
-    if (tid < GDN_WIN_W) s_dec[tid] = expf(g_last - win_g[bh * GDN_WIN_W + tid]);
-    const __half* wu_head = win_u + bh * (GDN_WIN_W * D);
-    for (int i = tid; i < GDN_WIN_W * 8; i += 128) {
-        const int wi = i >> 3;
-        const int c = i & 7;
-        const uint2 upk = __ldg(reinterpret_cast<const uint2*>(wu_head + wi * D + v_tile * 32 + c * 4));
-        const float2 u01 = __half22float2(*reinterpret_cast<const __half2*>(&upk.x));
-        const float2 u23 = __half22float2(*reinterpret_cast<const __half2*>(&upk.y));
-        s_wu[wi][c] = make_float4(u01.x, u01.y, u23.x, u23.y);
-    }
-    __syncthreads();
+    for (int64_t bh = blockIdx.x; bh < total_bh; bh += gridDim.x) {
+        const float g_last = win_g_all[bh * GDN_WIN_W + (GDN_WIN_W - 1)];
+        const float decay = expf(g_last);
+        if (tid < GDN_WIN_W) s_dec[tid] = expf(g_last - win_g_all[bh * GDN_WIN_W + tid]);
+        __syncthreads();
 
-    const __half* wk_head = win_k + bh * (GDN_WIN_W * D);
-    for (int idx = tid; idx < GDN_WIN_W * D; idx += 128) {
-        const int wi = idx >> 7;
-        s_wk[wi][idx & 127] = __half2float(__ldg(wk_head + idx)) * s_dec[wi];
-    }
-    __syncthreads();
-
-    const float decay = expf(g_last);
-    __half* S_head = s0 + bh * (D * D);
-    #pragma unroll
-    for (int r = 0; r < 4; ++r) {
-        const int k_idx = ky + r * 32;
-        const uint4 sp = *reinterpret_cast<const uint4*>(S_head + k_idx * D + v_col);
-        const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&sp.x));
-        const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&sp.y));
-        const float2 f2 = __half22float2(*reinterpret_cast<const __half2*>(&sp.z));
-        const float2 f3 = __half22float2(*reinterpret_cast<const __half2*>(&sp.w));
-        float s0v = f0.x * decay, s1v = f0.y * decay, s2v = f1.x * decay, s3v = f1.y * decay;
-        float s4v = f2.x * decay, s5v = f2.y * decay, s6v = f3.x * decay, s7v = f3.y * decay;
-
-        #pragma unroll
-        for (int wi = 0; wi < GDN_WIN_W; ++wi) {
-            const float kw = s_wk[wi][k_idx];
-            const float4 u0 = s_wu[wi][vx * 2];
-            const float4 u1 = s_wu[wi][vx * 2 + 1];
-            s0v = fmaf(kw, u0.x, s0v); s1v = fmaf(kw, u0.y, s1v);
-            s2v = fmaf(kw, u0.z, s2v); s3v = fmaf(kw, u0.w, s3v);
-            s4v = fmaf(kw, u1.x, s4v); s5v = fmaf(kw, u1.y, s5v);
-            s6v = fmaf(kw, u1.z, s6v); s7v = fmaf(kw, u1.w, s7v);
+        // Load and decay win_k ONCE per (layer, b, h) head (4x reuse across all 4 v_tiles!).
+        const __half* wk_head = win_k_all + bh * (GDN_WIN_W * D);
+        for (int idx = tid; idx < GDN_WIN_W * D; idx += 128) {
+            const int wi = idx >> 7;
+            s_wk[wi][idx & 127] = __half2float(__ldg(wk_head + idx)) * s_dec[wi];
         }
-        uint4 out_s;
-        __half2* hp = reinterpret_cast<__half2*>(&out_s);
-        hp[0] = __floats2half2_rn(s0v, s1v);
-        hp[1] = __floats2half2_rn(s2v, s3v);
-        hp[2] = __floats2half2_rn(s4v, s5v);
-        hp[3] = __floats2half2_rn(s6v, s7v);
-        *reinterpret_cast<uint4*>(S_head + k_idx * D + v_col) = out_s;
+        const __half* wu_head = win_u_all + bh * (GDN_WIN_W * D);
+        __half* S_head = s0_all + bh * (D * D);
+
+        #pragma unroll 1
+        for (int v_tile = 0; v_tile < 4; ++v_tile) {
+            const int v_col = v_tile * 32 + vx * 8;
+            for (int i = tid; i < GDN_WIN_W * 8; i += 128) {
+                const int wi = i >> 3;
+                const int c = i & 7;
+                const uint2 upk = __ldg(reinterpret_cast<const uint2*>(wu_head + wi * D + v_tile * 32 + c * 4));
+                const float2 u01 = __half22float2(*reinterpret_cast<const __half2*>(&upk.x));
+                const float2 u23 = __half22float2(*reinterpret_cast<const __half2*>(&upk.y));
+                s_wu[wi][c] = make_float4(u01.x, u01.y, u23.x, u23.y);
+            }
+            __syncthreads();
+
+            #pragma unroll
+            for (int r = 0; r < 4; ++r) {
+                const int k_idx = ky + r * 32;
+                const uint4 sp = *reinterpret_cast<const uint4*>(S_head + k_idx * D + v_col);
+                const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&sp.x));
+                const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&sp.y));
+                const float2 f2 = __half22float2(*reinterpret_cast<const __half2*>(&sp.z));
+                const float2 f3 = __half22float2(*reinterpret_cast<const __half2*>(&sp.w));
+                float s0v = f0.x * decay, s1v = f0.y * decay, s2v = f1.x * decay, s3v = f1.y * decay;
+                float s4v = f2.x * decay, s5v = f2.y * decay, s6v = f3.x * decay, s7v = f3.y * decay;
+
+                #pragma unroll
+                for (int wi = 0; wi < GDN_WIN_W; ++wi) {
+                    const float kw = s_wk[wi][k_idx];
+                    const float4 u0 = s_wu[wi][vx * 2];
+                    const float4 u1 = s_wu[wi][vx * 2 + 1];
+                    s0v = fmaf(kw, u0.x, s0v); s1v = fmaf(kw, u0.y, s1v);
+                    s2v = fmaf(kw, u0.z, s2v); s3v = fmaf(kw, u0.w, s3v);
+                    s4v = fmaf(kw, u1.x, s4v); s5v = fmaf(kw, u1.y, s5v);
+                    s6v = fmaf(kw, u1.z, s6v); s7v = fmaf(kw, u1.w, s7v);
+                }
+                uint4 out_s;
+                __half2* hp = reinterpret_cast<__half2*>(&out_s);
+                hp[0] = __floats2half2_rn(s0v, s1v);
+                hp[1] = __floats2half2_rn(s2v, s3v);
+                hp[2] = __floats2half2_rn(s4v, s5v);
+                hp[3] = __floats2half2_rn(s6v, s7v);
+                *reinterpret_cast<uint4*>(S_head + k_idx * D + v_col) = out_s;
+            }
+            __syncthreads();
+        }
     }
 }
 
@@ -2520,17 +2740,22 @@ extern "C" int gdn_decode_strided_win32_fp16_launch(
     return static_cast<int>(cudaGetLastError());
 }
 
-extern "C" int gdn_win32_flush_if_full_launch(
-    void* s0, const void* win_k, const void* win_u, const void* win_g, const void* win_pos,
-    int B, void* stream
+extern "C" int gdn_win32_flush_all18_launch(
+    void* s0_all, const void* win_k_all, const void* win_u_all, const void* win_g_all,
+    const void* win_pos, int B, int n_gdn, void* stream
 ) {
-    if (B <= 0) return 0;
-    gdn_win32_flush_if_full_kernel<<<B * 64, 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
-        reinterpret_cast<__half*>(s0),
-        reinterpret_cast<const __half*>(win_k),
-        reinterpret_cast<const __half*>(win_u),
-        reinterpret_cast<const float*>(win_g),
-        reinterpret_cast<const int32_t*>(win_pos)
+    if (B <= 0 || n_gdn <= 0) return 0;
+    const int total_bh = B * 16 * n_gdn;
+    // Cap grid at 256 CTAs so the 31/32 no-op steps exit in ~7 us instead of scheduling 73,728 empty CTAs!
+    // Each CTA loads/decays win_k ONCE per (layer, b, h) head and reuses it across all 4 v_tiles.
+    const int grid = (total_bh < 256) ? total_bh : 256;
+    gdn_win32_flush_all18_kernel<<<static_cast<unsigned int>(grid), 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<__half*>(s0_all),
+        reinterpret_cast<const __half*>(win_k_all),
+        reinterpret_cast<const __half*>(win_u_all),
+        reinterpret_cast<const float*>(win_g_all),
+        reinterpret_cast<const int32_t*>(win_pos),
+        total_bh
     );
     return static_cast<int>(cudaGetLastError());
 }

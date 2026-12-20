@@ -172,7 +172,11 @@ def w8a8_g128_mlp_swiglu_h128_q8(
     """Fused gate+up W8A8 g128 GEMM + SwiGLU + H_128 + INT8 g128 quant (zero [M,7168] HBM write)."""
     M, K = a_q.shape
     N = wg_q.shape[0]
-    BM, BN = 64, 128
+    if M <= 64:
+        # 56 CTAs (vs 28) at M=64, N=3584 with 0 spills — saturates 58-SM L4 and beats 64x128 on 4050.
+        BM, BN, nw, ns = 32, 128, 4, 2
+    else:
+        BM, BN, nw, ns = 64, 128, 8, 2
     grid = (triton.cdiv(M, BM) * triton.cdiv(N, BN),)
     _w8a8_g128_mlp_swiglu_h128_q8_kernel[grid](
         a_q, a_sc, wg_q, wg_sc, wu_q, wu_sc, h_sign_bf, out_q, out_sc,
@@ -184,7 +188,7 @@ def w8a8_g128_mlp_swiglu_h128_q8(
         out_q.stride(0), out_q.stride(1),
         out_sc.stride(0), out_sc.stride(1),
         BM=BM, BN=BN, BK=128,
-        num_warps=8, num_stages=2,
+        num_warps=nw, num_stages=ns,
     )
     return out_q, out_sc
 
