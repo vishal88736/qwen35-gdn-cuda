@@ -92,6 +92,98 @@ def w8a8_g128_gemm(a_q: torch.Tensor, a_sc: torch.Tensor, b_q: torch.Tensor, b_s
 
 
 @triton.jit
+def _w8a8_g128_mlp_swiglu_h128_q8_kernel(
+    a_ptr, sa_ptr,
+    wg_ptr, sg_ptr,
+    wu_ptr, su_ptr,
+    hsign_ptr,
+    oq_ptr, os_ptr,
+    M, N, K,
+    stride_am, stride_ak,
+    stride_sam, stride_sak,
+    stride_wn, stride_wk,
+    stride_swn, stride_swk,
+    stride_oqm, stride_oqn,
+    stride_osm, stride_osn,
+    BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
+    GROUP_M: tl.constexpr = 8,
+):
+    pid = tl.program_id(0)
+    num_pid_m = tl.cdiv(M, BM)
+    num_pid_n = tl.cdiv(N, BN)
+    num_pid_in_group = GROUP_M * num_pid_n
+    group_id = pid // num_pid_in_group
+    first_pid_m = group_id * GROUP_M
+    group_size_m = min(num_pid_m - first_pid_m, GROUP_M)
+    pid_m = first_pid_m + (pid % group_size_m)
+    pid_n = (pid % num_pid_in_group) // group_size_m
+
+    offs_m = pid_m * BM + tl.arange(0, BM)
+    offs_n = pid_n * BN + tl.arange(0, BN)
+    offs_k = tl.arange(0, BK)
+    mask_m = offs_m < M
+    mask_n = offs_n < N
+
+    acc_g = tl.zeros((BM, BN), dtype=tl.float32)
+    acc_u = tl.zeros((BM, BN), dtype=tl.float32)
+    n_k = K // BK
+    for kg in range(0, n_k):
+        k_offs = kg * BK + offs_k
+        a = tl.load(a_ptr + offs_m[:, None] * stride_am + k_offs[None, :] * stride_ak, mask=mask_m[:, None], other=0)
+        sa = tl.load(sa_ptr + offs_m * stride_sam + kg * stride_sak, mask=mask_m, other=0.0)
+
+        bg = tl.load(wg_ptr + offs_n[None, :] * stride_wn + k_offs[:, None] * stride_wk, mask=mask_n[None, :], other=0)
+        sg = tl.load(sg_ptr + offs_n * stride_swn + kg * stride_swk, mask=mask_n, other=0.0)
+        acc_g += tl.dot(a, bg, out_dtype=tl.int32).to(tl.float32) * (sa[:, None] * sg[None, :])
+
+        bu = tl.load(wu_ptr + offs_n[None, :] * stride_wn + k_offs[:, None] * stride_wk, mask=mask_n[None, :], other=0)
+        su = tl.load(su_ptr + offs_n * stride_swn + kg * stride_swk, mask=mask_n, other=0.0)
+        acc_u += tl.dot(a, bu, out_dtype=tl.int32).to(tl.float32) * (sa[:, None] * su[None, :])
+
+    val = acc_g * tl.sigmoid(acc_g) * acc_u
+    val_bf = tl.where(mask_n[None, :], val, 0.0).to(tl.bfloat16)
+
+    # Exact +-1 Hadamard matmul on BF16 Tensor Cores (1/sqrt(128) folded into row scale!).
+    h_idx = tl.arange(0, BN)
+    h_sign = tl.load(hsign_ptr + h_idx[:, None] * BN + h_idx[None, :])
+    val_rot = tl.dot(val_bf, h_sign, out_dtype=tl.float32)
+
+    amax = tl.maximum(tl.max(tl.abs(val_rot), axis=1), 1e-12)
+    sc = amax * (0.08838834764831845 / 127.0)
+    q = tl.clamp(tl.extra.cuda.libdevice.rint(val_rot * (127.0 / amax)[:, None]), -127.0, 127.0).to(tl.int8)
+
+    tl.store(oq_ptr + offs_m[:, None] * stride_oqm + offs_n[None, :] * stride_oqn, q, mask=mask_m[:, None] & mask_n[None, :])
+    tl.store(os_ptr + offs_m * stride_osm + pid_n * stride_osn, sc, mask=mask_m)
+
+
+def w8a8_g128_mlp_swiglu_h128_q8(
+    a_q: torch.Tensor, a_sc: torch.Tensor,
+    wg_q: torch.Tensor, wg_sc: torch.Tensor,
+    wu_q: torch.Tensor, wu_sc: torch.Tensor,
+    h_sign_bf: torch.Tensor,
+    out_q: torch.Tensor, out_sc: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Fused gate+up W8A8 g128 GEMM + SwiGLU + H_128 + INT8 g128 quant (zero [M,7168] HBM write)."""
+    M, K = a_q.shape
+    N = wg_q.shape[0]
+    BM, BN = 64, 128
+    grid = (triton.cdiv(M, BM) * triton.cdiv(N, BN),)
+    _w8a8_g128_mlp_swiglu_h128_q8_kernel[grid](
+        a_q, a_sc, wg_q, wg_sc, wu_q, wu_sc, h_sign_bf, out_q, out_sc,
+        M, N, K,
+        a_q.stride(0), a_q.stride(1),
+        a_sc.stride(0), a_sc.stride(1),
+        wg_q.stride(0), wg_q.stride(1),
+        wg_sc.stride(0), wg_sc.stride(1),
+        out_q.stride(0), out_q.stride(1),
+        out_sc.stride(0), out_sc.stride(1),
+        BM=BM, BN=BN, BK=128,
+        num_warps=8, num_stages=2,
+    )
+    return out_q, out_sc
+
+
+@triton.jit
 def _w8a16_g128_gemm_kernel(
     x_ptr, w_ptr, ws_ptr, out_ptr,
     M, N, K,

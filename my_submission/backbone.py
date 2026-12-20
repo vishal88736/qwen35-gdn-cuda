@@ -20,7 +20,8 @@ import torch.nn.functional as F
 
 from gdnbench.cuda import load_cuda, ptr, stream
 from gdn_prefill import gdn_prefill_fast
-from quant_gemm import quantize_weight_i8_g128, w8a8_g128_gemm, w8a16_g128_gemm
+from quant_gemm import quantize_weight_i8_g128, w8a8_g128_gemm, w8a8_g128_mlp_swiglu_h128_q8, w8a16_g128_gemm
+from sage_attn import sage_attn_prefill_gqa
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -33,16 +34,10 @@ for _fn in (
     "conv1d_prefill_strided_launch",
     "extract_ba_prefill_launch",
     "conv1d_decode_strided_launch",
-    "gdn_decode_strided_launch",
     "gated_rmsnorm_strided_launch",
-    "attn_prep_prefill_launch",
-    "attn_gate_epilogue_launch",
-    "attn_prep_decode_launch",
-    "attn_decode_gqa_gated_launch",
     "inc_pos_launch",
     "rmsnorm_1024_q8_g128_launch",
     "add_rmsnorm_1024_q8_g128_launch",
-    "swiglu_packed_q8_g128_launch",
     "gated_rmsnorm_strided_q8_g128_launch",
     "attn_gate_epilogue_q8_g128_launch",
     "gdn_decode_strided_fp16_launch",
@@ -51,6 +46,8 @@ for _fn in (
     "attn_prep_prefill_q8_launch",
     "attn_prep_decode_q8_launch",
     "attn_decode_gqa_gated_q8_launch",
+    "fwht_1024_copy_launch",
+    "w6a16_g128_lm_gemv_launch",
 ):
     getattr(_bk_lib, _fn).restype = ctypes.c_int
 
@@ -64,6 +61,57 @@ _ATTN_QKV_STRIDE = 5120  # q_gate(4096) + k(512) + v(512)
 def _check(err: int, name: str) -> None:
     if err != 0:
         raise RuntimeError(f"{name} failed with CUDA error {err}")
+
+
+def _make_hadamard_128(device: torch.device) -> torch.Tensor:
+    """Normalized Sylvester Walsh-Hadamard matrix H_128 (fp32, H^T = H, H^2 = I)."""
+    h = torch.ones((1, 1), device=device, dtype=torch.float32)
+    for _ in range(7):
+        h = torch.cat([torch.cat([h, h], dim=1), torch.cat([h, -h], dim=1)], dim=0)
+    return (h * (128.0 ** -0.5)).contiguous()
+
+
+def _rotate_and_quantize_i8_g128(w: torch.Tensor, h128: torch.Tensor):
+    """Blockwise W @ H_128 in fp32 (chunked for low peak VRAM) -> symmetric INT8 g128."""
+    N, K = w.shape
+    assert K % 128 == 0, f"K={K} must be divisible by 128"
+    q = torch.empty((N, K), device=w.device, dtype=torch.int8)
+    sc = torch.empty((N, K // 128), device=w.device, dtype=torch.float32)
+    chunk = 16384
+    for i in range(0, N, chunk):
+        j = min(i + chunk, N)
+        wg = w[i:j].float().view(j - i, K // 128, 128) @ h128
+        s_ = wg.abs().amax(dim=-1).clamp(min=1e-12) / 127.0
+        q[i:j] = (wg / s_.unsqueeze(-1)).round().clamp(-127, 127).to(torch.int8).view(j - i, K)
+        sc[i:j] = s_
+    return q, sc
+
+
+def _rotate_and_quantize_w6_g128_split(w: torch.Tensor, h128: torch.Tensor):
+    """Blockwise W @ H_128 in fp32 -> symmetric W6g128 (4+2 bit split, +31 bias, fp16 scale)."""
+    N, K = w.shape
+    assert K == 1024, f"Expected K=1024 for lm_head W6 split packing, got {K}"
+    lo4 = torch.empty((N, K // 2), device=w.device, dtype=torch.uint8)
+    hi2 = torch.empty((N, K // 4), device=w.device, dtype=torch.uint8)
+    sc = torch.empty((N, K // 128), device=w.device, dtype=torch.float16)
+    chunk = 16384
+    for i in range(0, N, chunk):
+        j = min(i + chunk, N)
+        wg = w[i:j].float().view(j - i, K // 128, 128) @ h128
+        s_h = (wg.abs().amax(dim=-1, keepdim=True).clamp(min=1e-12) / 31.0).half()
+        s_f = s_h.float().clamp(min=1e-30)
+        u = ((wg / s_f).round().clamp(-31.0, 31.0).to(torch.int16) + 31).view(j - i, K).to(torch.uint8)
+        lo4[i:j] = (u[:, 0::2] & 0x0F) | ((u[:, 1::2] & 0x0F) << 4)
+        h = (u >> 4) & 0x03
+        hi2[i:j] = h[:, 0::4] | (h[:, 1::4] << 2) | (h[:, 2::4] << 4) | (h[:, 3::4] << 6)
+        sc[i:j] = s_h.squeeze(-1)
+    return lo4, hi2, sc
+
+
+def _rotate_bf16(w: torch.Tensor, h128: torch.Tensor) -> torch.Tensor:
+    """Blockwise W @ H_128 in fp32 -> bf16 (non-mutating; used for exact BF16 GDN b/a gates)."""
+    N, K = w.shape
+    return (w.float().view(N, K // 128, 128) @ h128).view(N, K).to(w.dtype).contiguous()
 
 
 def _choose_num_splits(B: int, num_sms: int) -> int:
@@ -97,7 +145,11 @@ class Backbone:
         )
         self._init_rope(_DEFAULT_MAX_LEN)
 
-        # Pack & quantize per-layer projections without mutating incoming weights.
+        # Pack, apply block-128 Hadamard rotation (H_128), & quantize body weights (non-mutating).
+        # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W6g128 rotated copy serves B<=8.
+        h128 = _make_hadamard_128(self.device)
+        self.h128_sign_bf = (h128 * (128.0 ** 0.5)).to(self.dtype).contiguous()  # exact +-1.0 in bf16 (32 KB)
+        self.lm_w6_lo4, self.lm_w6_hi2, self.lm_w6_sc = _rotate_and_quantize_w6_g128_split(embed, h128)
         self.layers = []
         self._gdn_layer_ids = []
         self._attn_layer_ids = []
@@ -106,8 +158,8 @@ class Backbone:
             in_norm_p1 = (1.0 + weights[p + "input_layernorm.weight"].float()).contiguous()
             post_norm_p1 = (1.0 + weights[p + "post_attention_layernorm.weight"].float()).contiguous()
             w_gu_bf = torch.cat([weights[p + "mlp.gate_proj.weight"], weights[p + "mlp.up_proj.weight"]], dim=0)
-            w_gu_q, w_gu_sc = quantize_weight_i8_g128(w_gu_bf)
-            w_dn_q, w_dn_sc = quantize_weight_i8_g128(weights[p + "mlp.down_proj.weight"])
+            w_gu_q, w_gu_sc = _rotate_and_quantize_i8_g128(w_gu_bf, h128)
+            w_dn_q, w_dn_sc = _rotate_and_quantize_i8_g128(weights[p + "mlp.down_proj.weight"], h128)
             del w_gu_bf
 
             L = {
@@ -116,6 +168,10 @@ class Backbone:
                 "post_norm_p1": post_norm_p1,
                 "w_gu_q": w_gu_q,
                 "w_gu_sc": w_gu_sc,
+                "wg_q": w_gu_q[:dims.intermediate],
+                "wg_sc": w_gu_sc[:dims.intermediate],
+                "wu_q": w_gu_q[dims.intermediate:],
+                "wu_sc": w_gu_sc[dims.intermediate:],
                 "w_dn_q": w_dn_q,
                 "w_dn_sc": w_dn_sc,
             }
@@ -125,13 +181,13 @@ class Backbone:
                     [weights[q + "in_proj_qkv.weight"], weights[q + "in_proj_z.weight"]],
                     dim=0,
                 )
-                w_qkvz_q, w_qkvz_sc = quantize_weight_i8_g128(w_qkvz_bf)
+                w_qkvz_q, w_qkvz_sc = _rotate_and_quantize_i8_g128(w_qkvz_bf, h128)
                 del w_qkvz_bf
-                w_ba_bf = torch.cat(
-                    [weights[q + "in_proj_b.weight"], weights[q + "in_proj_a.weight"]],
-                    dim=0,
-                ).contiguous()
-                w_out_q, w_out_sc = quantize_weight_i8_g128(weights[q + "out_proj.weight"])
+                w_ba_bf = _rotate_bf16(
+                    torch.cat([weights[q + "in_proj_b.weight"], weights[q + "in_proj_a.weight"]], dim=0),
+                    h128,
+                )
+                w_out_q, w_out_sc = _rotate_and_quantize_i8_g128(weights[q + "out_proj.weight"], h128)
                 slot = len(self._gdn_layer_ids)
                 self._gdn_layer_ids.append(i)
                 L.update(
@@ -153,9 +209,9 @@ class Backbone:
                     [weights[q + "q_proj.weight"], weights[q + "k_proj.weight"], weights[q + "v_proj.weight"]],
                     dim=0,
                 )
-                w_qkv_q, w_qkv_sc = quantize_weight_i8_g128(w_qkv_bf)
+                w_qkv_q, w_qkv_sc = _rotate_and_quantize_i8_g128(w_qkv_bf, h128)
                 del w_qkv_bf
-                w_o_q, w_o_sc = quantize_weight_i8_g128(weights[q + "o_proj.weight"])
+                w_o_q, w_o_sc = _rotate_and_quantize_i8_g128(weights[q + "o_proj.weight"], h128)
                 slot = len(self._attn_layer_ids)
                 self._attn_layer_ids.append(i)
                 L.update(
@@ -168,6 +224,7 @@ class Backbone:
                     k_norm_p1=(1.0 + weights[q + "k_norm.weight"].float()).contiguous(),
                 )
             self.layers.append(L)
+        del h128
 
         # Single active static workspace keyed by (B, max_len).
         self._ws_key = None
@@ -184,6 +241,7 @@ class Backbone:
         self.decode_ids_buf = None
         self.decode_logits_buf = None
         self.lm_chunk_max = None
+        self.lm_x_rot = None
         self.lm_act_q = None
         self.lm_act_sc = None
         self.h_buf = None
@@ -224,6 +282,7 @@ class Backbone:
         self.decode_ids_buf = None
         self.decode_logits_buf = None
         self.lm_chunk_max = None
+        self.lm_x_rot = None
         self.lm_act_q = None
         self.lm_act_sc = None
         self.h_buf = None
@@ -268,6 +327,7 @@ class Backbone:
         self.decode_ids_buf = torch.empty((B,), device=dev, dtype=torch.int64)
         self.decode_logits_buf = torch.empty((B, d.vocab), device=dev, dtype=dt)
         self.lm_chunk_max = torch.empty((B, 32), device=dev, dtype=torch.float32)
+        self.lm_x_rot = torch.empty((B, d.hidden), device=dev, dtype=dt)
         self.lm_act_q = torch.empty((B, d.hidden), device=dev, dtype=torch.int8) if B >= 64 else None
         self.lm_act_sc = torch.empty((B, d.hidden // 128), device=dev, dtype=torch.float32) if B >= 64 else None
 
@@ -313,7 +373,6 @@ class Backbone:
         packed_flat = torch.empty((N * _GDN_QKVZ_STRIDE,), device=dev, dtype=dt)
         gdn_packed = packed_flat.view(N, _GDN_QKVZ_STRIDE)
         attn_packed = packed_flat[:N * _ATTN_QKV_STRIDE].view(N, _ATTN_QKV_STRIDE)
-        mlp_gu = packed_flat[:N * (2 * d.intermediate)].view(N, 2 * d.intermediate)
 
         act_q_flat = torch.empty((N * d.intermediate,), device=dev, dtype=torch.int8)
         act_sc_flat = torch.empty((N * (d.intermediate // 128),), device=dev, dtype=torch.float32)
@@ -331,15 +390,21 @@ class Backbone:
         q_attn = torch.empty((B, d.n_heads, T, d.head_dim), device=dev, dtype=dt)
         k_tmp = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=dt)
         v_tmp = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=dt)
+        use_sage = T >= 128
+        if use_sage:
+            sage_q_i8 = torch.empty((B, d.n_heads, T, d.head_dim), device=dev, dtype=torch.int8)
+            sage_q_sc = torch.empty((B, d.n_heads, T), device=dev, dtype=torch.float32)
+            sage_k_i8 = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=torch.int8)
+            sage_k_sc = torch.empty((B, d.n_kv_heads, T), device=dev, dtype=torch.float32)
         res_tmp = torch.empty_like(h)
 
-        # Layer 0 is GDN, so emit both Q8 and BF16 (for exact b/a gate projection).
+        # Layer 0 is GDN, so emit both Q8 and BF16 (both H_128-rotated; w_ba is rotated too).
         l0_is_gdn = self.layers[0]["type"] == "linear_attention"
         _check(
             _bk_lib.rmsnorm_1024_q8_g128_launch(
                 ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
                 ptr(norm_bf) if l0_is_gdn else _NULL,
-                ctypes.c_int64(N), ctypes.c_float(eps), s,
+                ctypes.c_int64(N), ctypes.c_float(eps), ctypes.c_int(1), s,
             ),
             "rmsnorm_1024_q8_g128_launch",
         )
@@ -395,9 +460,15 @@ class Backbone:
                     ),
                     "attn_prep_prefill_q8_launch",
                 )
-                sdpa_out = F.scaled_dot_product_attention(
-                    q_attn, k_tmp, v_tmp, is_causal=True, enable_gqa=True, scale=0.0625
-                )
+                if use_sage:
+                    # q_attn is fully consumed by INT8 quant before kernel writes out, so alias out=q_attn (-134 MB at 8x4096).
+                    sdpa_out = sage_attn_prefill_gqa(
+                        q_attn, k_tmp, v_tmp, sage_q_i8, sage_q_sc, sage_k_i8, sage_k_sc, q_attn
+                    )
+                else:
+                    sdpa_out = F.scaled_dot_product_attention(
+                        q_attn, k_tmp, v_tmp, is_causal=True, enable_gqa=True, scale=0.0625
+                    )
                 _check(
                     _bk_lib.attn_gate_epilogue_q8_g128_launch(
                         ptr(sdpa_out), ptr(attn_packed), ptr(out_attn_q), ptr(out_attn_sc),
@@ -407,31 +478,30 @@ class Backbone:
                 )
                 w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc"], res_tmp)
 
-            # Mixer residual + post_attention_layernorm -> Q8 g128
+            # Mixer residual + post_attention_layernorm -> Q8 g128 (H_128-rotated)
             _check(
                 _bk_lib.add_rmsnorm_1024_q8_g128_launch(
                     ptr(h), ptr(res_tmp), ptr(L["post_norm_p1"]), ptr(norm_q), ptr(norm_sc), _NULL,
-                    ctypes.c_int64(N), ctypes.c_float(eps), s,
+                    ctypes.c_int64(N), ctypes.c_float(eps), ctypes.c_int(1), s,
                 ),
                 "add_rmsnorm_1024_q8_g128_launch",
             )
 
-            # MLP
-            w8a8_g128_gemm(norm_q, norm_sc, L["w_gu_q"], L["w_gu_sc"], mlp_gu)
-            _check(
-                _bk_lib.swiglu_packed_q8_g128_launch(ptr(mlp_gu), ptr(mlp_act_q), ptr(mlp_act_sc), ctypes.c_int64(N), s),
-                "swiglu_packed_q8_g128_launch",
+            # MLP (fused W8A8 gate+up + SwiGLU + H_128 + INT8 g128 quant; zero [N, 7168] HBM write)
+            w8a8_g128_mlp_swiglu_h128_q8(
+                norm_q, norm_sc, L["wg_q"], L["wg_sc"], L["wu_q"], L["wu_sc"],
+                self.h128_sign_bf, mlp_act_q, mlp_act_sc,
             )
             w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc"], res_tmp)
 
-            # MLP residual + next layer input_layernorm (or final norm on last token only)
+            # MLP residual + next layer input_layernorm (or final norm UNROTATED on last token only)
             if i + 1 < n_layers:
                 next_is_gdn = self.layers[i + 1]["type"] == "linear_attention"
                 _check(
                     _bk_lib.add_rmsnorm_1024_q8_g128_launch(
                         ptr(h), ptr(res_tmp), ptr(self.layers[i + 1]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
                         ptr(norm_bf) if next_is_gdn else _NULL,
-                        ctypes.c_int64(N), ctypes.c_float(eps), s,
+                        ctypes.c_int64(N), ctypes.c_float(eps), ctypes.c_int(1), s,
                     ),
                     "add_rmsnorm_1024_q8_g128_launch",
                 )
@@ -443,7 +513,7 @@ class Backbone:
                         _bk_lib.add_rmsnorm_1024_q8_g128_launch(
                             ptr(h_last), ptr(r_last), ptr(self.final_norm_p1),
                             ptr(self.lm_act_q[b0:b1]), ptr(self.lm_act_sc[b0:b1]), ptr(norm_last_out),
-                            ctypes.c_int64(B), ctypes.c_float(eps), s,
+                            ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
                         ),
                         "add_rmsnorm_1024_q8_g128_launch",
                     )
@@ -451,7 +521,7 @@ class Backbone:
                     _check(
                         _bk_lib.add_rmsnorm_1024_launch(
                             ptr(h_last), ptr(r_last), ptr(self.final_norm_p1), ptr(norm_last_out),
-                            ctypes.c_int64(B), ctypes.c_float(eps), s,
+                            ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
                         ),
                         "add_rmsnorm_1024_launch",
                     )
@@ -479,12 +549,24 @@ class Backbone:
         logits = torch.empty((B, d.vocab), device=dev, dtype=dt)
         if B >= 64:
             w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, logits)
+            lm_margin = 1.0
+        elif B <= 2:
+            _check(_bk_lib.fwht_1024_copy_launch(ptr(norm_last), ptr(self.lm_x_rot), ctypes.c_int(B), s), "fwht_1024_copy_launch")
+            _check(
+                _bk_lib.w6a16_g128_lm_gemv_launch(
+                    ptr(self.lm_x_rot), ptr(self.lm_w6_lo4), ptr(self.lm_w6_hi2), ptr(self.lm_w6_sc),
+                    ptr(logits), ctypes.c_int(B), ctypes.c_int(d.vocab), s,
+                ),
+                "w6a16_g128_lm_gemv_launch",
+            )
+            lm_margin = 2.5
         else:
             self._decode_lin(norm_last, self.lm_q, self.lm_sc, logits, B, d.vocab, d.hidden, s)
+            lm_margin = 1.0
         _check(
             _bk_lib.lm_rerank_bf16_launch(
                 ptr(norm_last), ptr(self.embed), ptr(self.lm_chunk_max), ptr(logits),
-                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(1.0), s,
+                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
             ),
             "lm_rerank_bf16_launch",
         )
@@ -520,7 +602,10 @@ class Backbone:
             "embed_gather_1024_launch",
         )
         _check(
-            _bk_lib.rmsnorm_1024_launch(ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_buf), ctypes.c_int64(B), ctypes.c_float(eps), s),
+            _bk_lib.rmsnorm_1024_launch(
+                ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_buf),
+                ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
+            ),
             "rmsnorm_1024_launch",
         )
 
@@ -584,7 +669,7 @@ class Backbone:
             _check(
                 _bk_lib.add_rmsnorm_1024_launch(
                     ptr(h), ptr(res_buf), ptr(L["post_norm_p1"]), ptr(norm_buf),
-                    ctypes.c_int64(B), ctypes.c_float(eps), s,
+                    ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(1), s,
                 ),
                 "add_rmsnorm_1024_launch",
             )
@@ -597,12 +682,13 @@ class Backbone:
             self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
 
             next_norm = self.layers[i + 1]["in_norm_p1"] if (i + 1 < n_layers) else self.final_norm_p1
+            rot_next = 1 if (i + 1 < n_layers) else 0
             if i + 1 == n_layers and B >= 64:
                 _check(
                     _bk_lib.add_rmsnorm_1024_q8_g128_launch(
                         ptr(h), ptr(res_buf), ptr(next_norm),
                         ptr(self.lm_act_q), ptr(self.lm_act_sc), ptr(norm_buf),
-                        ctypes.c_int64(B), ctypes.c_float(eps), s,
+                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
                     ),
                     "add_rmsnorm_1024_q8_g128_launch",
                 )
@@ -610,19 +696,31 @@ class Backbone:
                 _check(
                     _bk_lib.add_rmsnorm_1024_launch(
                         ptr(h), ptr(res_buf), ptr(next_norm), ptr(norm_buf),
-                        ctypes.c_int64(B), ctypes.c_float(eps), s,
+                        ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(rot_next), s,
                     ),
                     "add_rmsnorm_1024_launch",
                 )
 
         if B >= 64:
             w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, self.decode_logits_buf)
+            lm_margin = 1.0
+        elif B <= 2:
+            _check(_bk_lib.fwht_1024_copy_launch(ptr(norm_buf), ptr(self.lm_x_rot), ctypes.c_int(B), s), "fwht_1024_copy_launch")
+            _check(
+                _bk_lib.w6a16_g128_lm_gemv_launch(
+                    ptr(self.lm_x_rot), ptr(self.lm_w6_lo4), ptr(self.lm_w6_hi2), ptr(self.lm_w6_sc),
+                    ptr(self.decode_logits_buf), ctypes.c_int(B), ctypes.c_int(d.vocab), s,
+                ),
+                "w6a16_g128_lm_gemv_launch",
+            )
+            lm_margin = 2.5
         else:
             self._decode_lin(norm_buf, self.lm_q, self.lm_sc, self.decode_logits_buf, B, d.vocab, H, s)
+            lm_margin = 1.0
         _check(
             _bk_lib.lm_rerank_bf16_launch(
                 ptr(norm_buf), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.decode_logits_buf),
-                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(1.0), s,
+                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
             ),
             "lm_rerank_bf16_launch",
         )
