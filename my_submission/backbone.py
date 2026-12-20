@@ -1,0 +1,646 @@
+"""Stage 4B: Quantized Qwen3.5-0.8B Backbone (W8g128 + FP16 SSM state + CUDA Graphs).
+
+Design (calibrated on RTX 4050 sm_89):
+- Single INT8 group-128 weight store (~0.78 GB total, zero mutation of incoming
+  weights, zero clone of 509 MB embed_tokens.weight).
+- GDN scalar gates (in_proj_b, in_proj_a) stay exact BF16 (1.2 MB total) to
+  preserve long-context exponential decay stability.
+- SSM state stored in FP16 (max |S| = 14.17 vs 65,504; all recurrence math in
+  FP32 registers), halving decode_b32 state traffic and VRAM.
+- Prefill: fused norm/SwiGLU/gated-RMSNorm/attn-gate -> INT8 g128 quant +
+  Triton W8A8 g128 INT8 Tensor Core GEMM (zero int32 HBM writes; ~2.2-2.3x over BF16).
+- Decode: custom coalesced W8g128 A16 CUDA GEMV/GEMM (reads INT8 weights once
+  per BM batch rows, zero activation quant) + Split-KV FlashDecoding + CUDA Graph.
+"""
+import ctypes
+import os
+
+import torch
+import torch.nn.functional as F
+
+from gdnbench.cuda import load_cuda, ptr, stream
+from gdn_prefill import gdn_prefill_fast
+from quant_gemm import quantize_weight_i8_g128, w8a8_g128_gemm, w8a16_g128_gemm
+
+_DIR = os.path.dirname(os.path.abspath(__file__))
+
+_bk_lib = load_cuda([os.path.join(_DIR, "backbone_kernels.cu")], name="backbone_k")
+for _fn in (
+    "embed_gather_1024_launch",
+    "rmsnorm_1024_launch",
+    "add_rmsnorm_1024_launch",
+    "swiglu_packed_launch",
+    "conv1d_prefill_strided_launch",
+    "extract_ba_prefill_launch",
+    "conv1d_decode_strided_launch",
+    "gdn_decode_strided_launch",
+    "gated_rmsnorm_strided_launch",
+    "attn_prep_prefill_launch",
+    "attn_gate_epilogue_launch",
+    "attn_prep_decode_launch",
+    "attn_decode_gqa_gated_launch",
+    "inc_pos_launch",
+    "rmsnorm_1024_q8_g128_launch",
+    "add_rmsnorm_1024_q8_g128_launch",
+    "swiglu_packed_q8_g128_launch",
+    "gated_rmsnorm_strided_q8_g128_launch",
+    "attn_gate_epilogue_q8_g128_launch",
+    "gdn_decode_strided_fp16_launch",
+    "w8g128_gemm_a16_launch",
+    "lm_rerank_bf16_launch",
+    "attn_prep_prefill_q8_launch",
+    "attn_prep_decode_q8_launch",
+    "attn_decode_gqa_gated_q8_launch",
+):
+    getattr(_bk_lib, _fn).restype = ctypes.c_int
+
+_NULL = ctypes.c_void_p(0)
+_DEFAULT_MAX_LEN = 4352  # 4096 prompt + 256 decode steps
+_GDN_QKVZ_STRIDE = 8192  # qkv(6144) + z(2048); b/a kept exact BF16 in [B, 32]
+_GDN_Z_OFF = 6144
+_ATTN_QKV_STRIDE = 5120  # q_gate(4096) + k(512) + v(512)
+
+
+def _check(err: int, name: str) -> None:
+    if err != 0:
+        raise RuntimeError(f"{name} failed with CUDA error {err}")
+
+
+def _choose_num_splits(B: int, num_sms: int) -> int:
+    # Target ~24x SM blocks (capped at 32, and at 8 for B>=32 to keep partial_o <= 4 MB).
+    kv_blocks = B * 2
+    cap = 8 if B >= 32 else 32
+    return max(1, min(cap, (num_sms * 24 + kv_blocks - 1) // kv_blocks))
+
+
+class Backbone:
+    def __init__(self, weights: dict, dims):
+        self.dims = dims
+        embed = weights["embed_tokens.weight"]
+        self.device = embed.device
+        self.num_sms = torch.cuda.get_device_properties(self.device).multi_processor_count
+        self.dtype = embed.dtype
+        assert self.dtype == torch.bfloat16, f"Expected bf16 weights, got {self.dtype}"
+        assert dims.hidden == 1024 and dims.intermediate == 3584
+        assert dims.n_heads == 8 and dims.n_kv_heads == 2 and dims.head_dim == 256 and dims.rotary_dim == 64
+        assert dims.lin_heads == 16 and dims.lin_dk == 128 and dims.lin_dv == 128 and dims.conv_k == 4
+
+        # Direct reference to embed_tokens.weight (509 MB) for gather -- never clone.
+        self.embed = embed
+        self.lm_q, self.lm_sc = quantize_weight_i8_g128(embed)
+        self.final_norm_p1 = (1.0 + weights["norm.weight"].float()).contiguous()
+        self.eps = float(dims.eps)
+
+        # Precompute exact bf16 RoPE caches matching gdnbench/model.py.
+        self._inv_freq = 1.0 / (
+            dims.rope_theta ** (torch.arange(0, dims.rotary_dim, 2, dtype=torch.float32, device=self.device) / dims.rotary_dim)
+        )
+        self._init_rope(_DEFAULT_MAX_LEN)
+
+        # Pack & quantize per-layer projections without mutating incoming weights.
+        self.layers = []
+        self._gdn_layer_ids = []
+        self._attn_layer_ids = []
+        for i, t in enumerate(dims.layer_types):
+            p = f"layers.{i}."
+            in_norm_p1 = (1.0 + weights[p + "input_layernorm.weight"].float()).contiguous()
+            post_norm_p1 = (1.0 + weights[p + "post_attention_layernorm.weight"].float()).contiguous()
+            w_gu_bf = torch.cat([weights[p + "mlp.gate_proj.weight"], weights[p + "mlp.up_proj.weight"]], dim=0)
+            w_gu_q, w_gu_sc = quantize_weight_i8_g128(w_gu_bf)
+            w_dn_q, w_dn_sc = quantize_weight_i8_g128(weights[p + "mlp.down_proj.weight"])
+            del w_gu_bf
+
+            L = {
+                "type": t,
+                "in_norm_p1": in_norm_p1,
+                "post_norm_p1": post_norm_p1,
+                "w_gu_q": w_gu_q,
+                "w_gu_sc": w_gu_sc,
+                "w_dn_q": w_dn_q,
+                "w_dn_sc": w_dn_sc,
+            }
+            if t == "linear_attention":
+                q = p + "linear_attn."
+                w_qkvz_bf = torch.cat(
+                    [weights[q + "in_proj_qkv.weight"], weights[q + "in_proj_z.weight"]],
+                    dim=0,
+                )
+                w_qkvz_q, w_qkvz_sc = quantize_weight_i8_g128(w_qkvz_bf)
+                del w_qkvz_bf
+                w_ba_bf = torch.cat(
+                    [weights[q + "in_proj_b.weight"], weights[q + "in_proj_a.weight"]],
+                    dim=0,
+                ).contiguous()
+                w_out_q, w_out_sc = quantize_weight_i8_g128(weights[q + "out_proj.weight"])
+                slot = len(self._gdn_layer_ids)
+                self._gdn_layer_ids.append(i)
+                L.update(
+                    slot=slot,
+                    w_qkvz_q=w_qkvz_q,
+                    w_qkvz_sc=w_qkvz_sc,
+                    w_ba=w_ba_bf,
+                    w_ba_t=w_ba_bf.t(),
+                    w_out_q=w_out_q,
+                    w_out_sc=w_out_sc,
+                    conv_w=weights[q + "conv1d.weight"].squeeze(1).contiguous(),
+                    A_log=weights[q + "A_log"].float().contiguous(),
+                    dt_bias=weights[q + "dt_bias"].float().contiguous(),
+                    norm_w=weights[q + "norm.weight"].float().contiguous(),
+                )
+            else:
+                q = p + "self_attn."
+                w_qkv_bf = torch.cat(
+                    [weights[q + "q_proj.weight"], weights[q + "k_proj.weight"], weights[q + "v_proj.weight"]],
+                    dim=0,
+                )
+                w_qkv_q, w_qkv_sc = quantize_weight_i8_g128(w_qkv_bf)
+                del w_qkv_bf
+                w_o_q, w_o_sc = quantize_weight_i8_g128(weights[q + "o_proj.weight"])
+                slot = len(self._attn_layer_ids)
+                self._attn_layer_ids.append(i)
+                L.update(
+                    slot=slot,
+                    w_qkv_q=w_qkv_q,
+                    w_qkv_sc=w_qkv_sc,
+                    w_o_q=w_o_q,
+                    w_o_sc=w_o_sc,
+                    q_norm_p1=(1.0 + weights[q + "q_norm.weight"].float()).contiguous(),
+                    k_norm_p1=(1.0 + weights[q + "k_norm.weight"].float()).contiguous(),
+                )
+            self.layers.append(L)
+
+        # Single active static workspace keyed by (B, max_len).
+        self._ws_key = None
+        self._graph = None
+        self._decode_warm = False
+        self._num_splits = 1
+        self.cache_k = None
+        self.cache_v = None
+        self.cache_k_sc = None
+        self.cache_v_sc = None
+        self.conv_states = None
+        self.ssm_states = None
+        self.pos_buf = None
+        self.decode_ids_buf = None
+        self.decode_logits_buf = None
+        self.lm_chunk_max = None
+        self.lm_act_q = None
+        self.lm_act_sc = None
+        self.h_buf = None
+        self.norm_buf = None
+        self.res_buf = None
+        self.gdn_packed = None
+        self.ba_buf = None
+        self.q1_buf = None
+        self.gdn_o = None
+        self.gdn_y = None
+        self.attn_packed = None
+        self.attn_q = None
+        self.attn_out = None
+        self.attn_partial_o = None
+        self.attn_partial_lse = None
+        self.mlp_gu = None
+        self.mlp_act = None
+
+    def _init_rope(self, max_len: int) -> None:
+        pos = torch.arange(0, max_len, device=self.device, dtype=torch.float32)
+        freqs = pos[:, None] * self._inv_freq[None]
+        emb = torch.cat((freqs, freqs), dim=-1)
+        self.cos_cache = emb.cos().to(self.dtype).contiguous()
+        self.sin_cache = emb.sin().to(self.dtype).contiguous()
+        self._rope_len = max_len
+
+    def _release_workspace(self) -> None:
+        self._graph = None
+        self._decode_warm = False
+        self._ws_key = None
+        self.cache_k = None
+        self.cache_v = None
+        self.cache_k_sc = None
+        self.cache_v_sc = None
+        self.conv_states = None
+        self.ssm_states = None
+        self.pos_buf = None
+        self.decode_ids_buf = None
+        self.decode_logits_buf = None
+        self.lm_chunk_max = None
+        self.lm_act_q = None
+        self.lm_act_sc = None
+        self.h_buf = None
+        self.norm_buf = None
+        self.res_buf = None
+        self.gdn_packed = None
+        self.ba_buf = None
+        self.q1_buf = None
+        self.gdn_o = None
+        self.gdn_y = None
+        self.attn_packed = None
+        self.attn_q = None
+        self.attn_out = None
+        self.attn_partial_o = None
+        self.attn_partial_lse = None
+        self.mlp_gu = None
+        self.mlp_act = None
+
+    def _ensure_workspace(self, B: int, max_len: int) -> None:
+        if max_len > self._rope_len:
+            self._init_rope(max_len)
+        key = (B, max_len)
+        if key == self._ws_key:
+            return
+        self._release_workspace()
+        dev = self.device
+        dt = self.dtype
+        d = self.dims
+        n_attn = len(self._attn_layer_ids)
+        n_gdn = len(self._gdn_layer_ids)
+        ns = _choose_num_splits(B, self.num_sms)
+
+        self.cache_k = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim), device=dev, dtype=torch.int8) for _ in range(n_attn)]
+        self.cache_v = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim), device=dev, dtype=torch.int8) for _ in range(n_attn)]
+        self.cache_k_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
+        self.cache_v_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
+        self.conv_states = [torch.empty((B, d.conv_dim, d.conv_k), device=dev, dtype=dt) for _ in range(n_gdn)]
+        # FP16 SSM state (max |S| ~ 14.17 vs 65,504; FP32 math in registers).
+        self.ssm_states = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
+
+        self.pos_buf = torch.empty((1,), device=dev, dtype=torch.int32)
+        self.decode_ids_buf = torch.empty((B,), device=dev, dtype=torch.int64)
+        self.decode_logits_buf = torch.empty((B, d.vocab), device=dev, dtype=dt)
+        self.lm_chunk_max = torch.empty((B, 32), device=dev, dtype=torch.float32)
+        self.lm_act_q = torch.empty((B, d.hidden), device=dev, dtype=torch.int8) if B >= 64 else None
+        self.lm_act_sc = torch.empty((B, d.hidden // 128), device=dev, dtype=torch.float32) if B >= 64 else None
+
+        self.h_buf = torch.empty((B, d.hidden), device=dev, dtype=dt)
+        self.norm_buf = torch.empty((B, d.hidden), device=dev, dtype=dt)
+        self.res_buf = torch.empty((B, d.hidden), device=dev, dtype=dt)
+
+        self.gdn_packed = torch.empty((B, _GDN_QKVZ_STRIDE), device=dev, dtype=dt)
+        self.ba_buf = torch.empty((B, 2 * d.lin_heads), device=dev, dtype=dt)
+        self.q1_buf = torch.empty((B, d.conv_dim), device=dev, dtype=dt)
+        self.gdn_o = torch.empty((B, d.lin_heads, d.lin_dv), device=dev, dtype=dt)
+        self.gdn_y = torch.empty((B, d.lin_heads * d.lin_dv), device=dev, dtype=dt)
+
+        self.attn_packed = torch.empty((B, _ATTN_QKV_STRIDE), device=dev, dtype=dt)
+        self.attn_q = torch.empty((B, d.n_heads, d.head_dim), device=dev, dtype=dt)
+        self.attn_out = torch.empty((B, d.n_heads * d.head_dim), device=dev, dtype=dt)
+        self.attn_partial_o = torch.empty((B, d.n_heads, ns, d.head_dim), device=dev, dtype=torch.float32)
+        self.attn_partial_lse = torch.empty((B, d.n_heads, ns), device=dev, dtype=torch.float32)
+
+        self.mlp_gu = torch.empty((B, 2 * d.intermediate), device=dev, dtype=dt)
+        self.mlp_act = torch.empty((B, d.intermediate), device=dev, dtype=dt)
+
+        self._num_splits = ns
+        self._ws_key = key
+
+    def _prefill_chunk(self, ids_sub: torch.Tensor, max_len: int, b0: int, norm_last_out: torch.Tensor) -> None:
+        B, T = ids_sub.shape
+        b1 = b0 + B
+        s = stream()
+        eps = self.eps
+        d = self.dims
+        N = B * T
+        C = d.conv_dim
+        dev = self.device
+        dt = self.dtype
+
+        h = F.embedding(ids_sub, self.embed).view(N, d.hidden)
+        norm_bf = torch.empty_like(h)
+        norm_q = torch.empty((N, d.hidden), device=dev, dtype=torch.int8)
+        norm_sc = torch.empty((N, d.hidden // 128), device=dev, dtype=torch.float32)
+
+        # Alias mutually exclusive prefill buffers to cut peak VRAM (~1.1 GB saved at N=32768).
+        packed_flat = torch.empty((N * _GDN_QKVZ_STRIDE,), device=dev, dtype=dt)
+        gdn_packed = packed_flat.view(N, _GDN_QKVZ_STRIDE)
+        attn_packed = packed_flat[:N * _ATTN_QKV_STRIDE].view(N, _ATTN_QKV_STRIDE)
+        mlp_gu = packed_flat[:N * (2 * d.intermediate)].view(N, 2 * d.intermediate)
+
+        act_q_flat = torch.empty((N * d.intermediate,), device=dev, dtype=torch.int8)
+        act_sc_flat = torch.empty((N * (d.intermediate // 128),), device=dev, dtype=torch.float32)
+        y_gdn_q = act_q_flat[:N * (d.lin_heads * d.lin_dv)].view(N, d.lin_heads * d.lin_dv)
+        y_gdn_sc = act_sc_flat[:N * d.lin_heads].view(N, d.lin_heads)
+        out_attn_q = act_q_flat[:N * (d.n_heads * d.head_dim)].view(N, d.n_heads * d.head_dim)
+        out_attn_sc = act_sc_flat[:N * ((d.n_heads * d.head_dim) // 128)].view(N, (d.n_heads * d.head_dim) // 128)
+        mlp_act_q = act_q_flat.view(N, d.intermediate)
+        mlp_act_sc = act_sc_flat.view(N, d.intermediate // 128)
+
+        qkv_c = torch.empty((B, T, C), device=dev, dtype=dt)
+        ba_buf = torch.empty((N, 2 * d.lin_heads), device=dev, dtype=dt)
+        b_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
+        a_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
+        q_attn = torch.empty((B, d.n_heads, T, d.head_dim), device=dev, dtype=dt)
+        k_tmp = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=dt)
+        v_tmp = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=dt)
+        res_tmp = torch.empty_like(h)
+
+        # Layer 0 is GDN, so emit both Q8 and BF16 (for exact b/a gate projection).
+        l0_is_gdn = self.layers[0]["type"] == "linear_attention"
+        _check(
+            _bk_lib.rmsnorm_1024_q8_g128_launch(
+                ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
+                ptr(norm_bf) if l0_is_gdn else _NULL,
+                ctypes.c_int64(N), ctypes.c_float(eps), s,
+            ),
+            "rmsnorm_1024_q8_g128_launch",
+        )
+
+        n_layers = len(self.layers)
+        for i, L in enumerate(self.layers):
+            if L["type"] == "linear_attention":
+                slot = L["slot"]
+                cs_sub = self.conv_states[slot][b0:b1]
+                ss_sub = self.ssm_states[slot][b0:b1]
+                w8a8_g128_gemm(norm_q, norm_sc, L["w_qkvz_q"], L["w_qkvz_sc"], gdn_packed)
+                torch.mm(norm_bf, L["w_ba_t"], out=ba_buf)
+                _check(
+                    _bk_lib.conv1d_prefill_strided_launch(
+                        ptr(gdn_packed), ptr(L["conv_w"]), ptr(qkv_c), ptr(cs_sub),
+                        ctypes.c_int(B), ctypes.c_int(T), ctypes.c_int(C), ctypes.c_int(_GDN_QKVZ_STRIDE), s,
+                    ),
+                    "conv1d_prefill_strided_launch",
+                )
+                _check(
+                    _bk_lib.extract_ba_prefill_launch(
+                        ptr(ba_buf), ptr(b_buf), ptr(a_buf),
+                        ctypes.c_int64(N), ctypes.c_int(32), ctypes.c_int(0), ctypes.c_int(16), s,
+                    ),
+                    "extract_ba_prefill_launch",
+                )
+                o_gdn, _ = gdn_prefill_fast(
+                    qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=ss_sub
+                )
+                _check(
+                    _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
+                        ptr(o_gdn), ptr(gdn_packed), ptr(L["norm_w"]), ptr(y_gdn_q), ptr(y_gdn_sc),
+                        ctypes.c_int64(N * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                        ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                    ),
+                    "gated_rmsnorm_strided_q8_g128_launch",
+                )
+                w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc"], res_tmp)
+            else:
+                slot = L["slot"]
+                ck_sub = self.cache_k[slot][b0:b1]
+                cv_sub = self.cache_v[slot][b0:b1]
+                cks_sub = self.cache_k_sc[slot][b0:b1]
+                cvs_sub = self.cache_v_sc[slot][b0:b1]
+                w8a8_g128_gemm(norm_q, norm_sc, L["w_qkv_q"], L["w_qkv_sc"], attn_packed)
+                _check(
+                    _bk_lib.attn_prep_prefill_q8_launch(
+                        ptr(attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
+                        ptr(self.cos_cache), ptr(self.sin_cache),
+                        ptr(q_attn), ptr(k_tmp), ptr(v_tmp),
+                        ptr(ck_sub), ptr(cks_sub), ptr(cv_sub), ptr(cvs_sub),
+                        ctypes.c_int(B), ctypes.c_int(T), ctypes.c_int(max_len), ctypes.c_float(eps), s,
+                    ),
+                    "attn_prep_prefill_q8_launch",
+                )
+                sdpa_out = F.scaled_dot_product_attention(
+                    q_attn, k_tmp, v_tmp, is_causal=True, enable_gqa=True, scale=0.0625
+                )
+                _check(
+                    _bk_lib.attn_gate_epilogue_q8_g128_launch(
+                        ptr(sdpa_out), ptr(attn_packed), ptr(out_attn_q), ptr(out_attn_sc),
+                        ctypes.c_int(B), ctypes.c_int(T), s,
+                    ),
+                    "attn_gate_epilogue_q8_g128_launch",
+                )
+                w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc"], res_tmp)
+
+            # Mixer residual + post_attention_layernorm -> Q8 g128
+            _check(
+                _bk_lib.add_rmsnorm_1024_q8_g128_launch(
+                    ptr(h), ptr(res_tmp), ptr(L["post_norm_p1"]), ptr(norm_q), ptr(norm_sc), _NULL,
+                    ctypes.c_int64(N), ctypes.c_float(eps), s,
+                ),
+                "add_rmsnorm_1024_q8_g128_launch",
+            )
+
+            # MLP
+            w8a8_g128_gemm(norm_q, norm_sc, L["w_gu_q"], L["w_gu_sc"], mlp_gu)
+            _check(
+                _bk_lib.swiglu_packed_q8_g128_launch(ptr(mlp_gu), ptr(mlp_act_q), ptr(mlp_act_sc), ctypes.c_int64(N), s),
+                "swiglu_packed_q8_g128_launch",
+            )
+            w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc"], res_tmp)
+
+            # MLP residual + next layer input_layernorm (or final norm on last token only)
+            if i + 1 < n_layers:
+                next_is_gdn = self.layers[i + 1]["type"] == "linear_attention"
+                _check(
+                    _bk_lib.add_rmsnorm_1024_q8_g128_launch(
+                        ptr(h), ptr(res_tmp), ptr(self.layers[i + 1]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
+                        ptr(norm_bf) if next_is_gdn else _NULL,
+                        ctypes.c_int64(N), ctypes.c_float(eps), s,
+                    ),
+                    "add_rmsnorm_1024_q8_g128_launch",
+                )
+            else:
+                h_last = h.view(B, T, d.hidden)[:, -1, :].contiguous()
+                r_last = res_tmp.view(B, T, d.hidden)[:, -1, :].contiguous()
+                if self.lm_act_q is not None:
+                    _check(
+                        _bk_lib.add_rmsnorm_1024_q8_g128_launch(
+                            ptr(h_last), ptr(r_last), ptr(self.final_norm_p1),
+                            ptr(self.lm_act_q[b0:b1]), ptr(self.lm_act_sc[b0:b1]), ptr(norm_last_out),
+                            ctypes.c_int64(B), ctypes.c_float(eps), s,
+                        ),
+                        "add_rmsnorm_1024_q8_g128_launch",
+                    )
+                else:
+                    _check(
+                        _bk_lib.add_rmsnorm_1024_launch(
+                            ptr(h_last), ptr(r_last), ptr(self.final_norm_p1), ptr(norm_last_out),
+                            ctypes.c_int64(B), ctypes.c_float(eps), s,
+                        ),
+                        "add_rmsnorm_1024_launch",
+                    )
+
+    @torch.no_grad()
+    def prefill(self, input_ids: torch.Tensor, max_len: int) -> torch.Tensor:
+        B, T = input_ids.shape
+        assert T <= max_len
+        self._ensure_workspace(B, max_len)
+        s = stream()
+        d = self.dims
+        dev = self.device
+        dt = self.dtype
+
+        norm_last = torch.empty((B, d.hidden), device=dev, dtype=dt)
+        if B * T > 32768 and B > 1:
+            b_chunk = max(1, 32768 // T)
+            for b0 in range(0, B, b_chunk):
+                b1 = min(b0 + b_chunk, B)
+                self._prefill_chunk(input_ids[b0:b1], max_len, b0, norm_last[b0:b1])
+        else:
+            self._prefill_chunk(input_ids, max_len, 0, norm_last)
+
+        self.pos_buf.fill_(T)
+        logits = torch.empty((B, d.vocab), device=dev, dtype=dt)
+        if B >= 64:
+            w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, logits)
+        else:
+            self._decode_lin(norm_last, self.lm_q, self.lm_sc, logits, B, d.vocab, d.hidden, s)
+        _check(
+            _bk_lib.lm_rerank_bf16_launch(
+                ptr(norm_last), ptr(self.embed), ptr(self.lm_chunk_max), ptr(logits),
+                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(1.0), s,
+            ),
+            "lm_rerank_bf16_launch",
+        )
+        return logits
+
+    def _decode_lin(self, x: torch.Tensor, w_q: torch.Tensor, w_sc: torch.Tensor, out: torch.Tensor, B: int, N: int, K: int, s) -> None:
+        if B <= 4:
+            _check(
+                _bk_lib.w8g128_gemm_a16_launch(
+                    ptr(x), ptr(w_q), ptr(w_sc), ptr(out),
+                    ctypes.c_int(B), ctypes.c_int(N), ctypes.c_int(K), s,
+                ),
+                "w8g128_gemm_a16_launch",
+            )
+        else:
+            w8a16_g128_gemm(x, w_q, w_sc, out)
+
+    def _decode_step_body(self) -> None:
+        s = stream()
+        B, max_len = self._ws_key
+        eps = self.eps
+        d = self.dims
+        C = d.conv_dim
+        H = d.hidden
+        ns = self._num_splits
+
+        h = self.h_buf
+        norm_buf = self.norm_buf
+        res_buf = self.res_buf
+
+        _check(
+            _bk_lib.embed_gather_1024_launch(ptr(self.decode_ids_buf), ptr(self.embed), ptr(h), ctypes.c_int(B), s),
+            "embed_gather_1024_launch",
+        )
+        _check(
+            _bk_lib.rmsnorm_1024_launch(ptr(h), ptr(self.layers[0]["in_norm_p1"]), ptr(norm_buf), ctypes.c_int64(B), ctypes.c_float(eps), s),
+            "rmsnorm_1024_launch",
+        )
+
+        n_layers = len(self.layers)
+        for i, L in enumerate(self.layers):
+            if L["type"] == "linear_attention":
+                slot = L["slot"]
+                self._decode_lin(norm_buf, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed, B, _GDN_QKVZ_STRIDE, H, s)
+                torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
+                _check(
+                    _bk_lib.conv1d_decode_strided_launch(
+                        ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]), ptr(self.q1_buf),
+                        ctypes.c_int(B), ctypes.c_int(C), ctypes.c_int(_GDN_QKVZ_STRIDE), s,
+                    ),
+                    "conv1d_decode_strided_launch",
+                )
+                _check(
+                    _bk_lib.gdn_decode_strided_fp16_launch(
+                        ptr(self.q1_buf), _NULL, ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
+                        ptr(self.ssm_states[slot]), ptr(self.gdn_o),
+                        ctypes.c_int(B), ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0), s,
+                    ),
+                    "gdn_decode_strided_fp16_launch",
+                )
+                _check(
+                    _bk_lib.gated_rmsnorm_strided_launch(
+                        ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(self.gdn_y),
+                        ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                        ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                    ),
+                    "gated_rmsnorm_strided_launch",
+                )
+                self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
+            else:
+                slot = L["slot"]
+                self._decode_lin(norm_buf, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed, B, _ATTN_QKV_STRIDE, H, s)
+                _check(
+                    _bk_lib.attn_prep_decode_q8_launch(
+                        ptr(self.attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
+                        ptr(self.cos_cache), ptr(self.sin_cache), ptr(self.pos_buf),
+                        ptr(self.attn_q),
+                        ptr(self.cache_k[slot]), ptr(self.cache_k_sc[slot]),
+                        ptr(self.cache_v[slot]), ptr(self.cache_v_sc[slot]),
+                        ctypes.c_int(B), ctypes.c_int(max_len), ctypes.c_float(eps), s,
+                    ),
+                    "attn_prep_decode_q8_launch",
+                )
+                _check(
+                    _bk_lib.attn_decode_gqa_gated_q8_launch(
+                        ptr(self.attn_q),
+                        ptr(self.cache_k[slot]), ptr(self.cache_k_sc[slot]),
+                        ptr(self.cache_v[slot]), ptr(self.cache_v_sc[slot]),
+                        ptr(self.attn_packed), ptr(self.pos_buf),
+                        ptr(self.attn_partial_o), ptr(self.attn_partial_lse), ptr(self.attn_out),
+                        ctypes.c_int(B), ctypes.c_int(max_len), ctypes.c_int(ns), s,
+                    ),
+                    "attn_decode_gqa_gated_q8_launch",
+                )
+                self._decode_lin(self.attn_out, L["w_o_q"], L["w_o_sc"], res_buf, B, H, d.n_heads * d.head_dim, s)
+
+            _check(
+                _bk_lib.add_rmsnorm_1024_launch(
+                    ptr(h), ptr(res_buf), ptr(L["post_norm_p1"]), ptr(norm_buf),
+                    ctypes.c_int64(B), ctypes.c_float(eps), s,
+                ),
+                "add_rmsnorm_1024_launch",
+            )
+
+            self._decode_lin(norm_buf, L["w_gu_q"], L["w_gu_sc"], self.mlp_gu, B, 2 * d.intermediate, H, s)
+            _check(
+                _bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s),
+                "swiglu_packed_launch",
+            )
+            self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
+
+            next_norm = self.layers[i + 1]["in_norm_p1"] if (i + 1 < n_layers) else self.final_norm_p1
+            if i + 1 == n_layers and B >= 64:
+                _check(
+                    _bk_lib.add_rmsnorm_1024_q8_g128_launch(
+                        ptr(h), ptr(res_buf), ptr(next_norm),
+                        ptr(self.lm_act_q), ptr(self.lm_act_sc), ptr(norm_buf),
+                        ctypes.c_int64(B), ctypes.c_float(eps), s,
+                    ),
+                    "add_rmsnorm_1024_q8_g128_launch",
+                )
+            else:
+                _check(
+                    _bk_lib.add_rmsnorm_1024_launch(
+                        ptr(h), ptr(res_buf), ptr(next_norm), ptr(norm_buf),
+                        ctypes.c_int64(B), ctypes.c_float(eps), s,
+                    ),
+                    "add_rmsnorm_1024_launch",
+                )
+
+        if B >= 64:
+            w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, self.decode_logits_buf)
+        else:
+            self._decode_lin(norm_buf, self.lm_q, self.lm_sc, self.decode_logits_buf, B, d.vocab, H, s)
+        _check(
+            _bk_lib.lm_rerank_bf16_launch(
+                ptr(norm_buf), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.decode_logits_buf),
+                ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(1.0), s,
+            ),
+            "lm_rerank_bf16_launch",
+        )
+        _check(_bk_lib.inc_pos_launch(ptr(self.pos_buf), s), "inc_pos_launch")
+
+    @torch.no_grad()
+    def decode(self, input_ids: torch.Tensor) -> torch.Tensor:
+        self.decode_ids_buf.copy_(input_ids)
+        if self._graph is not None:
+            self._graph.replay()
+            return self.decode_logits_buf
+        if not self._decode_warm:
+            self._decode_step_body()
+            self._decode_warm = True
+            return self.decode_logits_buf
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            self._decode_step_body()
+        self._graph = g
+        self._graph.replay()
+        return self.decode_logits_buf
