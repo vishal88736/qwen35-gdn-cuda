@@ -49,7 +49,7 @@ for _fn in (
     "attn_decode_gqa_gated_q8_launch",
     "fwht_1024_copy_launch",
     "w6a16_g128_lm_gemv_launch",
-    "gdn_decode_strided_win32_fp16_launch",
+    "gdn_mega_win32_b64_launch",
     "gdn_win32_flush_all18_launch",
     "inc_pos_win_launch",
 ):
@@ -700,24 +700,27 @@ class Backbone:
                 else:
                     self._decode_lin(norm_buf, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed, B, _GDN_QKVZ_STRIDE, H, s)
                 torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
-                _check(
-                    _bk_lib.conv1d_decode_strided_launch(
-                        ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]), ptr(self.q1_buf),
-                        ctypes.c_int(B), ctypes.c_int(C), ctypes.c_int(_GDN_QKVZ_STRIDE), s,
-                    ),
-                    "conv1d_decode_strided_launch",
-                )
                 if self.win_k is not None:
                     _check(
-                        _bk_lib.gdn_decode_strided_win32_fp16_launch(
-                            ptr(self.q1_buf), ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
+                        _bk_lib.gdn_mega_win32_b64_launch(
+                            ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]),
+                            ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]), ptr(L["norm_w"]),
                             ptr(self.ssm_states[slot]), ptr(self.win_k[slot]), ptr(self.win_u[slot]),
-                            ptr(self.win_g[slot]), ptr(self.win_pos), ptr(self.gdn_o),
-                            ctypes.c_int(B), s,
+                            ptr(self.win_g[slot]), ptr(self.win_pos), ptr(yq), ptr(ysc),
+                            ctypes.c_int(B), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
                         ),
-                        "gdn_decode_strided_win32_fp16_launch",
+                        "gdn_mega_win32_b64_launch",
                     )
+                    w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
                 else:
+                    _check(
+                        _bk_lib.conv1d_decode_strided_launch(
+                            ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]), ptr(self.q1_buf),
+                            ctypes.c_int(B), ctypes.c_int(C), ctypes.c_int(_GDN_QKVZ_STRIDE), s,
+                        ),
+                        "conv1d_decode_strided_launch",
+                    )
                     _check(
                         _bk_lib.gdn_decode_strided_fp16_launch(
                             ptr(self.q1_buf), _NULL, ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
@@ -726,26 +729,26 @@ class Backbone:
                         ),
                         "gdn_decode_strided_fp16_launch",
                     )
-                if use_w8a8:
-                    _check(
-                        _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
-                            ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(yq), ptr(ysc),
-                            ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
-                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
-                        ),
-                        "gated_rmsnorm_strided_q8_g128_launch",
-                    )
-                    w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
-                else:
-                    _check(
-                        _bk_lib.gated_rmsnorm_strided_launch(
-                            ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(self.gdn_y),
-                            ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
-                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
-                        ),
-                        "gated_rmsnorm_strided_launch",
-                    )
-                    self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
+                    if use_w8a8:
+                        _check(
+                            _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
+                                ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(yq), ptr(ysc),
+                                ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                                ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                            ),
+                            "gated_rmsnorm_strided_q8_g128_launch",
+                        )
+                        w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
+                    else:
+                        _check(
+                            _bk_lib.gated_rmsnorm_strided_launch(
+                                ptr(self.gdn_o), ptr(self.gdn_packed), ptr(L["norm_w"]), ptr(self.gdn_y),
+                                ctypes.c_int64(B * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                                ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                            ),
+                            "gated_rmsnorm_strided_launch",
+                        )
+                        self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
             else:
                 slot = L["slot"]
                 if use_w8a8:
