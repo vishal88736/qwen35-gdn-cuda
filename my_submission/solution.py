@@ -4,7 +4,6 @@ import torch
 
 from gdnbench import reference
 from gdnbench.cuda import load_cuda, ptr, stream
-from gdnbench.slots import Slots
 from gdn_prefill import gdn_prefill_fast
 from backbone import Backbone
 
