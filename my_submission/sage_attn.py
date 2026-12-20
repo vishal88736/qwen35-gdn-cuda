@@ -64,6 +64,7 @@ def _sage_quant_k_smooth_row_kernel(
 def _sage_quant_v_trans_fp8_kernel(
     V, V_sc, V_fp8_t, T,
     BT: tl.constexpr, BD: tl.constexpr,
+    V_IS_AMAX: tl.constexpr = False,
 ):
     pid_t = tl.program_id(0)
     pid_d = tl.program_id(1)
@@ -72,6 +73,8 @@ def _sage_quant_v_trans_fp8_kernel(
     offs_d = pid_d * BD + tl.arange(0, BD)
     mt = offs_t < T
     sc = tl.load(V_sc + pid_bkv * 256 + offs_d)
+    if V_IS_AMAX:
+        sc = tl.maximum(sc, 1e-12) * (1.0 / 448.0)
     inv_sc = tl.where(sc > 0.0, 1.0 / sc, 0.0)
     base = pid_bkv * T * 256
     v = tl.load(V + base + offs_t[:, None].to(tl.int64) * 256 + offs_d[None, :], mask=mt[:, None], other=0.0).to(tl.float32)
@@ -92,6 +95,7 @@ def _sage2_attn_prefill_gqa_kernel(
     BM: tl.constexpr,
     BN: tl.constexpr,
     EVEN_T: tl.constexpr,
+    V_IS_AMAX: tl.constexpr = False,
 ):
     pid_m = (num_m_blocks - 1) - tl.program_id(0)
     pid_bh = tl.program_id(1).to(tl.int64)
@@ -196,7 +200,12 @@ def _sage2_attn_prefill_gqa_kernel(
 
     vs0 = tl.load(V_sc + pid_bkv * 256 + offs_d0)
     vs1 = tl.load(V_sc + pid_bkv * 256 + offs_d1)
-    inv_l = tl.where(l_i > 0.0, (1.0 / 448.0) / l_i, 0.0)
+    if V_IS_AMAX:
+        vs0 = tl.maximum(vs0, 1e-12)
+        vs1 = tl.maximum(vs1, 1e-12)
+        inv_l = tl.where(l_i > 0.0, (1.0 / (448.0 * 448.0)) / l_i, 0.0)
+    else:
+        inv_l = tl.where(l_i > 0.0, (1.0 / 448.0) / l_i, 0.0)
     acc0 = (acc0 * (inv_l[:, None] * vs0[None, :])).to(tl.bfloat16)
     acc1 = (acc1 * (inv_l[:, None] * vs1[None, :])).to(tl.bfloat16)
     if EVEN_T:
@@ -208,7 +217,7 @@ def _sage2_attn_prefill_gqa_kernel(
 
 
 def sage_attn_prefill_gqa(
-    q: torch.Tensor,
+    q: torch.Tensor | None,
     k: torch.Tensor,
     v: torch.Tensor,
     q_i8: torch.Tensor | None = None,
@@ -217,14 +226,20 @@ def sage_attn_prefill_gqa(
     k_sc: torch.Tensor | None = None,
     v_fp8_t: torch.Tensor | None = None,
     out: torch.Tensor | None = None,
+    q_i8_ready: bool = False,
+    k_mean: torch.Tensor | None = None,
+    v_amax: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    B, H_Q, T, D = q.shape
+    if q_i8_ready:
+        B, H_Q, T, D = q_i8.shape
+    else:
+        B, H_Q, T, D = q.shape
     H_KV = k.shape[1]
     assert D == 256 and H_Q % H_KV == 0
     if q_i8 is None:
-        q_i8 = torch.empty((B, H_Q, T, D), device=q.device, dtype=torch.int8)
+        q_i8 = torch.empty((B, H_Q, T, D), device=k.device, dtype=torch.int8)
     if q_sc is None:
-        q_sc = torch.empty((B, H_Q, T), device=q.device, dtype=torch.float32)
+        q_sc = torch.empty((B, H_Q, T), device=k.device, dtype=torch.float32)
     if k_i8 is None:
         k_i8 = torch.empty((B, H_KV, T, D), device=k.device, dtype=torch.int8)
     if k_sc is None:
@@ -232,19 +247,22 @@ def sage_attn_prefill_gqa(
     if v_fp8_t is None:
         v_fp8_t = torch.empty((B, H_KV, D, T), device=v.device, dtype=torch.float8_e4m3fn)
     if out is None:
-        out = torch.empty_like(q)
+        out = torch.empty((B, H_Q, T, D), device=k.device, dtype=v.dtype)
 
-    k_mean = k.mean(dim=2, dtype=torch.float32)
-    v_sc = v.abs().amax(dim=2).float().clamp(min=1e-12) / 448.0
+    if k_mean is None:
+        k_mean = k.mean(dim=2, dtype=torch.float32)
+    v_is_amax = v_amax is not None
+    v_sc = v_amax if v_is_amax else (v.abs().amax(dim=2).float().clamp(min=1e-12) / 448.0)
     bm_r = 4
-    _sage_quant_q_row_kernel[(triton.cdiv(T, bm_r), B * H_Q)](
-        q, q_i8, q_sc, T, BM_R=bm_r, SCALE=_LOG2E_SCALE, num_warps=4,
-    )
+    if not q_i8_ready:
+        _sage_quant_q_row_kernel[(triton.cdiv(T, bm_r), B * H_Q)](
+            q, q_i8, q_sc, T, BM_R=bm_r, SCALE=_LOG2E_SCALE, num_warps=4,
+        )
     _sage_quant_k_smooth_row_kernel[(triton.cdiv(T, bm_r), B * H_KV)](
         k, k_mean, k_i8, k_sc, T, BM_R=bm_r, num_warps=4,
     )
     _sage_quant_v_trans_fp8_kernel[(triton.cdiv(T, 32), 256 // 32, B * H_KV)](
-        v, v_sc, v_fp8_t, T, BT=32, BD=32, num_warps=4,
+        v, v_sc, v_fp8_t, T, BT=32, BD=32, V_IS_AMAX=v_is_amax, num_warps=4,
     )
     bm, bn = 128, 64
     num_m = triton.cdiv(T, bm)
@@ -253,6 +271,7 @@ def sage_attn_prefill_gqa(
         T, num_m,
         H_Q=H_Q, H_KV=H_KV, GROUP=H_Q // H_KV,
         BM=bm, BN=bn, EVEN_T=(T % bm == 0 and T % bn == 0),
+        V_IS_AMAX=v_is_amax,
         num_warps=8, num_stages=2,
     )
     return out
