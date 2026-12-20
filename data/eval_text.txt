@@ -1,0 +1,37 @@
+The lighthouse on the northern cape had been automated for eleven years before anyone noticed that its lamp was blinking out of rhythm. The keeper's cottage stood empty, its windows salted white by the wind, and the only regular visitor was a technician from the coastal authority who came every second Thursday to check the batteries and replace whatever the gulls had broken. On one of those Thursdays she sat on the stone steps with a thermos of tea and counted the flashes against her watch. Four seconds dark, one second light, four seconds dark, and then, every so often, a flash that came half a second early, as if the machine had grown impatient. She wrote the timings in a notebook, drove back to the depot, and spent the evening reading a manual that had been printed before she was born.
+
+The fault, it turned out, was not in the lamp at all. A relay in the control cabinet had been slowly corroding, and on cold mornings the extra resistance delayed the timer just enough for the backup circuit to fire. Two clocks were taking turns, and neither knew about the other. Replacing the relay took twenty minutes. Understanding why it had failed took three weeks, two phone calls to a retired engineer, and a long afternoon with an oscilloscope borrowed from the local school.
+
+Engineers who work on large systems tell similar stories. A queue that drains faster on Mondays because a weekend batch job leaves the cache warm. A database that slows down every hour on the hour because a monitoring script wakes up and scans every table. A neural network whose accuracy drops by a fraction of a percent only when it runs on one particular model of graphics card, because that card rounds intermediate results differently. In each case the symptom is small, the cause is far away, and the fix is easy once the connection is found.
+
+Consider a simple function that computes a running average over a stream of sensor readings:
+
+def running_average(readings, window=8):
+    total = 0.0
+    history = []
+    averages = []
+    for value in readings:
+        history.append(value)
+        total += value
+        if len(history) > window:
+            total -= history.pop(0)
+        averages.append(total / len(history))
+    return averages
+
+It looks correct, and for short streams it is. After a few million readings, however, the floating point error in the running total starts to drift, because every addition and subtraction rounds the result to the nearest representable number. A careful implementation recomputes the total from scratch every few thousand steps, or keeps it in higher precision, or uses compensated summation. None of these changes the algorithm; they only change how faithfully the computer follows it.
+
+The same tension appears in every fast program. To make something run quickly you reorder operations, keep partial results in registers instead of memory, combine several steps into one, and choose smaller number formats that move through the hardware faster. Each of these changes can alter the result in the last few bits. Whether that matters depends on what the numbers mean. For a weather forecast, a difference in the seventh decimal place of the temperature is irrelevant. For a bank balance it is not. For a language model, small differences in a hidden state usually wash out, but occasionally they change which word comes next, and from then on the two versions of the text go their separate ways.
+
+A useful habit is to ask three questions about any optimization. First, what does it compute, exactly, and how does that compare with the slow version? Second, how large is the difference on realistic inputs, and is it spread evenly or concentrated in a few places? Third, what happens at the edges: empty inputs, very long inputs, values close to zero, values close to the largest number the format can hold?
+
+Here is a short list of things that went wrong in one team's first week with a new accelerator:
+
+1. Kernels that assumed the input length was a multiple of 64 silently skipped the last few elements.
+2. A reduction that summed in a different order on every run made the tests flaky.
+3. A cache of compiled kernels was keyed by the function name but not by the input shape.
+4. Memory that was freed on one stream was reused on another before the first stream had finished.
+5. The benchmark measured the time to launch the work, not the time to finish it.
+
+Every item on that list produced code that was fast, and every item produced code that was wrong. The team's fix was not clever. They wrote a slow, obviously correct version of each kernel, ran both versions on the same random inputs after every change, and refused to look at a timing until the outputs agreed. It added a few minutes to each iteration and saved them weeks.
+
+Back at the cape, the technician installed a small data logger next to the new relay. It records the exact time of every flash and sends a summary to the depot once a day. For the past four hundred and twelve days the lamp has kept perfect time: four seconds dark, one second light, repeated roughly seven million times. Nobody reads the summaries anymore, which is, she says, exactly the point.
