@@ -1,0 +1,17 @@
+# Python / caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# Compiled CUDA extensions & scratch artifacts
+.build/
+my_submission/.build/
+*.so
+*.o
+*.pt
+
+# Local model cache / temp outputs
+/tmp/
+*.log

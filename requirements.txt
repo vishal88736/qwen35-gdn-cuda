@@ -1,0 +1,7 @@
+# Required
+torch>=2.5            # with CUDA; Triton ships with it on Linux
+safetensors
+huggingface_hub       # to download / locate the model: huggingface-cli download Qwen/Qwen3.5-0.8B
+
+
+# For CUDA C++ submissions you also need a CUDA toolkit (nvcc) that supports your GPU.
