@@ -48,8 +48,9 @@ for _fn in (
     "attn_decode_gqa_gated_q8_launch",
     "fwht_1024_copy_launch",
     "w6a16_g128_lm_gemv_launch",
-    "pack_ssm_fp12_launch",
-    "gdn_decode_strided_fp12_launch",
+    "gdn_decode_strided_win32_fp16_launch",
+    "gdn_win32_flush_if_full_launch",
+    "inc_pos_win_launch",
 ):
     getattr(_bk_lib, _fn).restype = ctypes.c_int
 
@@ -239,8 +240,10 @@ class Backbone:
         self.cache_v_sc = None
         self.conv_states = None
         self.ssm_states = None
-        self.ssm_hi8 = None
-        self.ssm_lo4 = None
+        self.win_k = None
+        self.win_u = None
+        self.win_g = None
+        self.win_pos = None
         self.pos_buf = None
         self.decode_ids_buf = None
         self.decode_logits_buf = None
@@ -284,8 +287,10 @@ class Backbone:
         self.cache_v_sc = None
         self.conv_states = None
         self.ssm_states = None
-        self.ssm_hi8 = None
-        self.ssm_lo4 = None
+        self.win_k = None
+        self.win_u = None
+        self.win_g = None
+        self.win_pos = None
         self.pos_buf = None
         self.decode_ids_buf = None
         self.decode_logits_buf = None
@@ -330,16 +335,19 @@ class Backbone:
         self.cache_k_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.cache_v_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.conv_states = [torch.empty((B, d.conv_dim, d.conv_k), device=dev, dtype=dt) for _ in range(n_gdn)]
-        # Use zero-scale 8+4 split FP12 (E5M6) SSM state at B>=64 (-25% traffic & -151 MB VRAM);
-        # keep exact FP16 SSM state for B<64 (preserves dev=0.9860 / KL=1.73e-3).
+        # Use W=32 window-unrolled read-only FP16 S0 at B>=64 (-33% S0 HBM, higher accuracy);
+        # keep exact R+W FP16 SSM state for B<64 (preserves dev=0.9860 / KL=1.72e-3).
+        self.ssm_states = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
         if B >= 64:
-            self.ssm_states = None
-            self.ssm_hi8 = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.uint8) for _ in range(n_gdn)]
-            self.ssm_lo4 = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv // 2), device=dev, dtype=torch.uint8) for _ in range(n_gdn)]
+            self.win_k = [torch.empty((B, d.lin_heads, 32, d.lin_dk), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
+            self.win_u = [torch.empty((B, d.lin_heads, 32, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
+            self.win_g = [torch.empty((B, d.lin_heads, 32), device=dev, dtype=torch.float32) for _ in range(n_gdn)]
+            self.win_pos = torch.empty((1,), device=dev, dtype=torch.int32)
         else:
-            self.ssm_states = [torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) for _ in range(n_gdn)]
-            self.ssm_hi8 = None
-            self.ssm_lo4 = None
+            self.win_k = None
+            self.win_u = None
+            self.win_g = None
+            self.win_pos = None
 
         self.pos_buf = torch.empty((1,), device=dev, dtype=torch.int32)
         self.decode_ids_buf = torch.empty((B,), device=dev, dtype=torch.int64)
@@ -404,8 +412,6 @@ class Backbone:
         mlp_act_sc = act_sc_flat.view(N, d.intermediate // 128)
 
         qkv_c = torch.empty((B, T, C), device=dev, dtype=dt)
-        use_fp12 = self.ssm_hi8 is not None
-        ssm_tmp = torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) if use_fp12 else None
         ba_buf = torch.empty((N, 2 * d.lin_heads), device=dev, dtype=dt)
         b_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
         a_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
@@ -453,21 +459,9 @@ class Backbone:
                     ),
                     "extract_ba_prefill_launch",
                 )
-                if use_fp12:
-                    o_gdn, _ = gdn_prefill_fast(
-                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=ssm_tmp
-                    )
-                    _check(
-                        _bk_lib.pack_ssm_fp12_launch(
-                            ptr(ssm_tmp), ptr(self.ssm_hi8[slot][b0:b1]), ptr(self.ssm_lo4[slot][b0:b1]),
-                            ctypes.c_int64(ssm_tmp.numel()), s,
-                        ),
-                        "pack_ssm_fp12_launch",
-                    )
-                else:
-                    o_gdn, _ = gdn_prefill_fast(
-                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
-                    )
+                o_gdn, _ = gdn_prefill_fast(
+                    qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
+                )
                 _check(
                     _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
                         ptr(o_gdn), ptr(gdn_packed), ptr(L["norm_w"]), ptr(y_gdn_q), ptr(y_gdn_sc),
@@ -580,6 +574,8 @@ class Backbone:
             self._prefill_chunk(input_ids, max_len, 0, norm_last)
 
         self.pos_buf.fill_(T)
+        if self.win_pos is not None:
+            self.win_pos.zero_()
         logits = torch.empty((B, d.vocab), device=dev, dtype=dt)
         if B >= 64:
             w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, logits)
@@ -678,14 +674,22 @@ class Backbone:
                     ),
                     "conv1d_decode_strided_launch",
                 )
-                if self.ssm_hi8 is not None:
+                if self.win_k is not None:
                     _check(
-                        _bk_lib.gdn_decode_strided_fp12_launch(
+                        _bk_lib.gdn_decode_strided_win32_fp16_launch(
                             ptr(self.q1_buf), ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]),
-                            ptr(self.ssm_hi8[slot]), ptr(self.ssm_lo4[slot]), ptr(self.gdn_o),
+                            ptr(self.ssm_states[slot]), ptr(self.win_k[slot]), ptr(self.win_u[slot]),
+                            ptr(self.win_g[slot]), ptr(self.win_pos), ptr(self.gdn_o),
                             ctypes.c_int(B), s,
                         ),
-                        "gdn_decode_strided_fp12_launch",
+                        "gdn_decode_strided_win32_fp16_launch",
+                    )
+                    _check(
+                        _bk_lib.gdn_win32_flush_if_full_launch(
+                            ptr(self.ssm_states[slot]), ptr(self.win_k[slot]), ptr(self.win_u[slot]),
+                            ptr(self.win_g[slot]), ptr(self.win_pos), ctypes.c_int(B), s,
+                        ),
+                        "gdn_win32_flush_if_full_launch",
                     )
                 else:
                     _check(
@@ -817,7 +821,10 @@ class Backbone:
             ),
             "lm_rerank_bf16_launch",
         )
-        _check(_bk_lib.inc_pos_launch(ptr(self.pos_buf), s), "inc_pos_launch")
+        if self.win_pos is not None:
+            _check(_bk_lib.inc_pos_win_launch(ptr(self.pos_buf), ptr(self.win_pos), s), "inc_pos_win_launch")
+        else:
+            _check(_bk_lib.inc_pos_launch(ptr(self.pos_buf), s), "inc_pos_launch")
 
     @torch.no_grad()
     def decode(self, input_ids: torch.Tensor) -> torch.Tensor:
