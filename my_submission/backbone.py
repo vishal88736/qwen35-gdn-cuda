@@ -44,6 +44,7 @@ for _fn in (
     "w8g128_gemm_a16_launch",
     "lm_rerank_bf16_launch",
     "lm_rerank_bf16_1pass_launch",
+    "attn_prep_prefill_sage_launch",
     "attn_prep_prefill_q8_launch",
     "attn_prep_decode_q8_launch",
     "attn_decode_gqa_gated_q8_launch",
@@ -449,6 +450,11 @@ class Backbone:
             sage_k_i8 = torch.empty((B, d.n_kv_heads, T, d.head_dim), device=dev, dtype=torch.int8)
             sage_k_sc = torch.empty((B, d.n_kv_heads, T), device=dev, dtype=torch.float32)
             sage_v_fp8_t = torch.empty((B, d.n_kv_heads, d.head_dim, T), device=dev, dtype=torch.float8_e4m3fn)
+            sage_k_mean = torch.empty((B, d.n_kv_heads, d.head_dim), device=dev, dtype=torch.float32)
+            sage_v_amax = torch.empty((B, d.n_kv_heads, d.head_dim), device=dev, dtype=torch.float32)
+            n_sage_blk = (T + 15) // 16
+            sage_k_part = torch.empty((B, d.n_kv_heads, n_sage_blk, d.head_dim), device=dev, dtype=torch.float32)
+            sage_v_part = torch.empty((B, d.n_kv_heads, n_sage_blk, d.head_dim), device=dev, dtype=torch.float32)
         res_tmp = torch.empty_like(h)
 
         # Layer 0 is GDN, so emit both Q8 and BF16 (both H_128-rotated; w_ba is rotated too).
@@ -502,22 +508,33 @@ class Backbone:
                 cks_sub = self.cache_k_sc[slot][b0:b1]
                 cvs_sub = self.cache_v_sc[slot][b0:b1]
                 w8a8_g128_gemm(norm_q, norm_sc, L["w_qkv_q"], L["w_qkv_sc"], attn_packed)
-                _check(
-                    _bk_lib.attn_prep_prefill_q8_launch(
-                        ptr(attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
-                        ptr(self.cos_cache), ptr(self.sin_cache),
-                        ptr(q_attn), ptr(k_tmp), ptr(v_tmp),
-                        ptr(ck_sub), ptr(cks_sub), ptr(cv_sub), ptr(cvs_sub),
-                        ctypes.c_int(B), ctypes.c_int(T), ctypes.c_int(max_len), ctypes.c_float(eps), s,
-                    ),
-                    "attn_prep_prefill_q8_launch",
-                )
                 if use_sage:
-                    # q_attn is fully consumed by INT8 quant before kernel writes out, so alias out=q_attn (-134 MB at 8x4096).
+                    _check(
+                        _bk_lib.attn_prep_prefill_sage_launch(
+                            ptr(attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
+                            ptr(self.cos_cache), ptr(self.sin_cache),
+                            ptr(sage_q_i8), ptr(sage_q_sc), ptr(k_tmp), ptr(v_tmp),
+                            ptr(ck_sub), ptr(cks_sub), ptr(cv_sub), ptr(cvs_sub),
+                            ptr(sage_k_part), ptr(sage_v_part), ptr(sage_k_mean), ptr(sage_v_amax),
+                            ctypes.c_int(B), ctypes.c_int(T), ctypes.c_int(max_len), ctypes.c_float(eps), s,
+                        ),
+                        "attn_prep_prefill_sage_launch",
+                    )
                     sdpa_out = sage_attn_prefill_gqa(
-                        q_attn, k_tmp, v_tmp, sage_q_i8, sage_q_sc, sage_k_i8, sage_k_sc, sage_v_fp8_t, q_attn
+                        None, k_tmp, v_tmp, sage_q_i8, sage_q_sc, sage_k_i8, sage_k_sc, sage_v_fp8_t, q_attn,
+                        q_i8_ready=True, k_mean=sage_k_mean, v_amax=sage_v_amax,
                     )
                 else:
+                    _check(
+                        _bk_lib.attn_prep_prefill_q8_launch(
+                            ptr(attn_packed), ptr(L["q_norm_p1"]), ptr(L["k_norm_p1"]),
+                            ptr(self.cos_cache), ptr(self.sin_cache),
+                            ptr(q_attn), ptr(k_tmp), ptr(v_tmp),
+                            ptr(ck_sub), ptr(cks_sub), ptr(cv_sub), ptr(cvs_sub),
+                            ctypes.c_int(B), ctypes.c_int(T), ctypes.c_int(max_len), ctypes.c_float(eps), s,
+                        ),
+                        "attn_prep_prefill_q8_launch",
+                    )
                     sdpa_out = F.scaled_dot_product_attention(
                         q_attn, k_tmp, v_tmp, is_causal=True, enable_gqa=True, scale=0.0625
                     )
