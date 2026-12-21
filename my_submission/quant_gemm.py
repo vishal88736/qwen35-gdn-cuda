@@ -30,6 +30,7 @@ def _w8a8_g128_gemm_kernel(
     stride_sbn, stride_sbk,
     stride_cm, stride_cn,
     BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
+    ADD_RES: tl.constexpr = False,
     GROUP_M: tl.constexpr = 8,
 ):
     pid = tl.program_id(0)
@@ -59,15 +60,23 @@ def _w8a8_g128_gemm_kernel(
         p = tl.dot(a, b, out_dtype=tl.int32).to(tl.float32)
         acc += p * (sa[:, None] * sb[None, :])
 
-    tl.store(
-        c_ptr + offs_m[:, None] * stride_cm + offs_n[None, :] * stride_cn,
-        acc.to(tl.bfloat16),
-        mask=mask_m[:, None] & mask_n[None, :],
-    )
+    c_offs = offs_m[:, None] * stride_cm + offs_n[None, :] * stride_cn
+    c_mask = mask_m[:, None] & mask_n[None, :]
+    if ADD_RES:
+        res = tl.load(c_ptr + c_offs, mask=c_mask, other=0.0).to(tl.float32)
+        acc = acc.to(tl.bfloat16).to(tl.float32) + res
+    tl.store(c_ptr + c_offs, acc.to(tl.bfloat16), mask=c_mask)
 
 
-def w8a8_g128_gemm(a_q: torch.Tensor, a_sc: torch.Tensor, b_q: torch.Tensor, b_sc: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
-    """Compute out [M, N] bf16 = dequant(a_q, a_sc) @ dequant(b_q, b_sc)^T using INT8 Tensor Cores."""
+def w8a8_g128_gemm(
+    a_q: torch.Tensor,
+    a_sc: torch.Tensor,
+    b_q: torch.Tensor,
+    b_sc: torch.Tensor,
+    out: torch.Tensor,
+    add_res: bool = False,
+) -> torch.Tensor:
+    """Compute out [M, N] bf16 = (out if add_res else 0) + dequant(a_q, a_sc) @ dequant(b_q, b_sc)^T."""
     M, K = a_q.shape
     N = b_q.shape[0]
     if N > 65536 and M <= 128:
@@ -92,6 +101,7 @@ def w8a8_g128_gemm(a_q: torch.Tensor, a_sc: torch.Tensor, b_q: torch.Tensor, b_s
         b_sc.stride(0), b_sc.stride(1),
         out.stride(0), out.stride(1),
         BM=BM, BN=BN, BK=128,
+        ADD_RES=add_res,
         num_warps=nw, num_stages=ns,
     )
     return out
@@ -112,6 +122,7 @@ def _w8a8_g128_mlp_swiglu_h128_q8_kernel(
     stride_oqm, stride_oqn,
     stride_osm, stride_osn,
     BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
+    ADD_RES: tl.constexpr = False,
     GROUP_M: tl.constexpr = 8,
 ):
     pid = tl.program_id(0)

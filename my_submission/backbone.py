@@ -455,7 +455,6 @@ class Backbone:
             n_sage_blk = (T + 15) // 16
             sage_k_part = torch.empty((B, d.n_kv_heads, n_sage_blk, d.head_dim), device=dev, dtype=torch.float32)
             sage_v_part = torch.empty((B, d.n_kv_heads, n_sage_blk, d.head_dim), device=dev, dtype=torch.float32)
-        res_tmp = torch.empty_like(h)
 
         # Layer 0 is GDN, so emit both Q8 and BF16 (both H_128-rotated; w_ba is rotated too).
         l0_is_gdn = self.layers[0]["type"] == "linear_attention"
@@ -500,7 +499,7 @@ class Backbone:
                     ),
                     "gated_rmsnorm_strided_q8_g128_launch",
                 )
-                w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc"], res_tmp)
+                w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc"], h, add_res=True)
             else:
                 slot = L["slot"]
                 ck_sub = self.cache_k[slot][b0:b1]
@@ -545,15 +544,15 @@ class Backbone:
                     ),
                     "attn_gate_epilogue_q8_g128_launch",
                 )
-                w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc"], res_tmp)
+                w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc"], h, add_res=True)
 
-            # Mixer residual + post_attention_layernorm -> Q8 g128 (H_128-rotated)
+            # post_attention_layernorm -> Q8 g128 (H_128-rotated; residual already added in GEMM epilogue)
             _check(
-                _bk_lib.add_rmsnorm_1024_q8_g128_launch(
-                    ptr(h), ptr(res_tmp), ptr(L["post_norm_p1"]), ptr(norm_q), ptr(norm_sc), _NULL,
+                _bk_lib.rmsnorm_1024_q8_g128_launch(
+                    ptr(h), ptr(L["post_norm_p1"]), ptr(norm_q), ptr(norm_sc), _NULL,
                     ctypes.c_int64(N), ctypes.c_float(eps), ctypes.c_int(1), s,
                 ),
-                "add_rmsnorm_1024_q8_g128_launch",
+                "rmsnorm_1024_q8_g128_launch",
             )
 
             # MLP (fused W8A8 gate+up + SwiGLU + H_128 + INT8 g128 quant; zero [N, 7168] HBM write)
@@ -561,38 +560,37 @@ class Backbone:
                 norm_q, norm_sc, L["wg_q"], L["wg_sc"], L["wu_q"], L["wu_sc"],
                 self.h128_sign_bf, mlp_act_q, mlp_act_sc,
             )
-            w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc"], res_tmp)
+            w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc"], h, add_res=True)
 
-            # MLP residual + next layer input_layernorm (or final norm UNROTATED on last token only)
+            # Next layer input_layernorm (or final norm UNROTATED on last token only; residual already in h)
             if i + 1 < n_layers:
                 next_is_gdn = self.layers[i + 1]["type"] == "linear_attention"
                 _check(
-                    _bk_lib.add_rmsnorm_1024_q8_g128_launch(
-                        ptr(h), ptr(res_tmp), ptr(self.layers[i + 1]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
+                    _bk_lib.rmsnorm_1024_q8_g128_launch(
+                        ptr(h), ptr(self.layers[i + 1]["in_norm_p1"]), ptr(norm_q), ptr(norm_sc),
                         ptr(norm_bf) if next_is_gdn else _NULL,
                         ctypes.c_int64(N), ctypes.c_float(eps), ctypes.c_int(1), s,
                     ),
-                    "add_rmsnorm_1024_q8_g128_launch",
+                    "rmsnorm_1024_q8_g128_launch",
                 )
             else:
                 h_last = h.view(B, T, d.hidden)[:, -1, :].contiguous()
-                r_last = res_tmp.view(B, T, d.hidden)[:, -1, :].contiguous()
                 if self.lm_act_q is not None:
                     _check(
-                        _bk_lib.add_rmsnorm_1024_q8_g128_launch(
-                            ptr(h_last), ptr(r_last), ptr(self.final_norm_p1),
+                        _bk_lib.rmsnorm_1024_q8_g128_launch(
+                            ptr(h_last), ptr(self.final_norm_p1),
                             ptr(self.lm_act_q[b0:b1]), ptr(self.lm_act_sc[b0:b1]), ptr(norm_last_out),
                             ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
                         ),
-                        "add_rmsnorm_1024_q8_g128_launch",
+                        "rmsnorm_1024_q8_g128_launch",
                     )
                 else:
                     _check(
-                        _bk_lib.add_rmsnorm_1024_launch(
-                            ptr(h_last), ptr(r_last), ptr(self.final_norm_p1), ptr(norm_last_out),
+                        _bk_lib.rmsnorm_1024_launch(
+                            ptr(h_last), ptr(self.final_norm_p1), ptr(norm_last_out),
                             ctypes.c_int64(B), ctypes.c_float(eps), ctypes.c_int(0), s,
                         ),
-                        "add_rmsnorm_1024_launch",
+                        "rmsnorm_1024_launch",
                     )
 
     @torch.no_grad()
