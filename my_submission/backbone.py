@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from gdnbench.cuda import load_cuda, ptr, stream
+from gdn_fused_epilogue import gdn_prefill_fused_gated_q8, make_h64_sign_bf16, should_use_fused_gdn_q8
 from gdn_prefill import gdn_prefill_fast
 from quant_gemm import quantize_weight_i8_g128, w8a8_g128_gemm, w8a8_g128_mlp_swiglu_h128_q8, w8a16_g128_gemm
 from sage_attn import sage_attn_prefill_gqa
@@ -51,6 +52,7 @@ for _fn in (
     "fwht_1024_copy_launch",
     "w6a16_g128_lm_gemv_launch",
     "gdn_mega_win32_b64_launch",
+    "gdn_mega_fp16_b1_launch",
     "gdn_win32_flush_all18_launch",
     "inc_pos_win_launch",
 ):
@@ -154,6 +156,7 @@ class Backbone:
         # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W6g128 rotated copy serves B<=8.
         h128 = _make_hadamard_128(self.device)
         self.h128_sign_bf = (h128 * (128.0 ** 0.5)).to(self.dtype).contiguous()  # exact +-1.0 in bf16 (32 KB)
+        self.h64_sign_bf = make_h64_sign_bf16(self.device, self.dtype)  # exact +-1.0 in bf16 (8 KB)
         self.lm_w6_lo4, self.lm_w6_hi2, self.lm_w6_sc = _rotate_and_quantize_w6_g128_split(embed, h128)
         self.layers = []
         self._gdn_layer_ids = []
@@ -488,17 +491,25 @@ class Backbone:
                     ),
                     "extract_ba_prefill_launch",
                 )
-                o_gdn, _ = gdn_prefill_fast(
-                    qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
-                )
-                _check(
-                    _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
-                        ptr(o_gdn), ptr(gdn_packed), ptr(L["norm_w"]), ptr(y_gdn_q), ptr(y_gdn_sc),
-                        ctypes.c_int64(N * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
-                        ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
-                    ),
-                    "gated_rmsnorm_strided_q8_g128_launch",
-                )
+                if should_use_fused_gdn_q8(B, T, dev):
+                    gdn_prefill_fused_gated_q8(
+                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"],
+                        gdn_packed, L["norm_w"], self.h64_sign_bf,
+                        y_gdn_q, y_gdn_sc, self.ssm_states[slot][b0:b1],
+                        _GDN_Z_OFF, eps,
+                    )
+                else:
+                    o_gdn, _ = gdn_prefill_fast(
+                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
+                    )
+                    _check(
+                        _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
+                            ptr(o_gdn), ptr(gdn_packed), ptr(L["norm_w"]), ptr(y_gdn_q), ptr(y_gdn_sc),
+                            ctypes.c_int64(N * d.lin_heads), ctypes.c_int(_GDN_QKVZ_STRIDE),
+                            ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                        ),
+                        "gated_rmsnorm_strided_q8_g128_launch",
+                    )
                 w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc"], h, add_res=True)
             else:
                 slot = L["slot"]
@@ -728,6 +739,17 @@ class Backbone:
                         "gdn_mega_win32_b64_launch",
                     )
                     w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
+                elif B <= 4:
+                    _check(
+                        _bk_lib.gdn_mega_fp16_b1_launch(
+                            ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]),
+                            ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]), ptr(L["norm_w"]),
+                            ptr(self.ssm_states[slot]), ptr(self.gdn_y),
+                            ctypes.c_int(B), ctypes.c_int(_GDN_QKVZ_STRIDE), ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
+                        ),
+                        "gdn_mega_fp16_b1_launch",
+                    )
+                    self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
                 else:
                     _check(
                         _bk_lib.conv1d_decode_strided_launch(

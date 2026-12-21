@@ -1,5 +1,5 @@
 {
-  "submission": "./my_submission",
+  "submission": "my_submission",
   "kernels_provided": [
     "conv1d_prefill",
     "conv1d_decode",
@@ -12,45 +12,45 @@
   "e2e": {
     "correctness": {
       "top1": 0.9853971600532532,
-      "top1_strict": 0.9737149477005005,
+      "top1_strict": 0.9748831391334534,
       "positions": 1712,
       "mismatches": 25,
-      "kl_mean": 0.0017291641967880841,
-      "kl_max": 0.017072393314937158,
+      "kl_mean": 0.0017267134874927675,
+      "kl_max": 0.008694309117255557,
       "finite": true,
       "passed": true
     },
     "timing": [
       {
         "scenario": "prefill_b1_t4096",
-        "baseline_ms": 943.608,
-        "submission_ms": 146.529,
-        "speedup": 6.4438,
+        "baseline_ms": 945.183,
+        "submission_ms": 145.409,
+        "speedup": 6.4797,
         "unit": "ms per prefill"
       },
       {
         "scenario": "prefill_b8_t512",
-        "baseline_ms": 929.799,
-        "submission_ms": 139.726,
-        "speedup": 6.6511,
+        "baseline_ms": 931.514,
+        "submission_ms": 127.2,
+        "speedup": 7.3232,
         "unit": "ms per prefill"
       },
       {
         "scenario": "decode_b1_ctx512",
-        "baseline_ms": 16.556,
-        "submission_ms": 4.377,
-        "speedup": 3.7725,
+        "baseline_ms": 14.532,
+        "submission_ms": 4.305,
+        "speedup": 3.3704,
         "unit": "ms per decode step"
       },
       {
         "scenario": "decode_b32_ctx256",
-        "baseline_ms": 46.228,
-        "submission_ms": 9.27,
-        "speedup": 4.9871,
+        "baseline_ms": 46.063,
+        "submission_ms": 9.261,
+        "speedup": 4.9766,
         "unit": "ms per decode step"
       }
     ],
-    "speedup": 5.328785191849144,
+    "speedup": 5.311503767966613,
     "test_set": "data/dev_test_set.json",
     "shared_weights": true
   },
@@ -58,7 +58,7 @@
     "conv1d_prefill": {
       "provided": true,
       "passed": true,
-      "speedup": 26.010036266317137,
+      "speedup": 25.991210258146545,
       "correctness": [
         {
           "case": "shape 1x1",
@@ -224,23 +224,23 @@
       "timing": [
         {
           "shape": "1x4096",
-          "baseline_ms": 16.2992,
-          "submission_ms": 0.638,
-          "speedup": 25.5492,
+          "baseline_ms": 16.2903,
+          "submission_ms": 0.6395,
+          "speedup": 25.474,
           "reps": 20
         },
         {
           "shape": "4x2048",
-          "baseline_ms": 32.5018,
-          "submission_ms": 1.2472,
-          "speedup": 26.0591,
+          "baseline_ms": 32.4905,
+          "submission_ms": 1.2462,
+          "speedup": 26.0715,
           "reps": 11
         },
         {
           "shape": "1x16384",
-          "baseline_ms": 64.8714,
-          "submission_ms": 2.4545,
-          "speedup": 26.4293,
+          "baseline_ms": 64.9114,
+          "submission_ms": 2.4553,
+          "speedup": 26.4373,
           "reps": 5
         }
       ]
@@ -248,7 +248,7 @@
     "conv1d_decode": {
       "provided": true,
       "passed": true,
-      "speedup": 4.366326298212477,
+      "speedup": 4.364928540465888,
       "correctness": [
         {
           "case": "shape 3",
@@ -432,7 +432,7 @@
           "shape": "1",
           "baseline_ms": 0.0184,
           "submission_ms": 0.0051,
-          "speedup": 3.6,
+          "speedup": 3.6226,
           "reps": 157
         },
         {
@@ -444,9 +444,9 @@
         },
         {
           "shape": "256",
-          "baseline_ms": 1.0506,
-          "submission_ms": 0.1874,
-          "speedup": 5.6056,
+          "baseline_ms": 1.0486,
+          "submission_ms": 0.1884,
+          "speedup": 5.5652,
           "reps": 99
         }
       ]
@@ -454,7 +454,7 @@
     "gdn_prefill": {
       "provided": true,
       "passed": true,
-      "speedup": 15.157340483334723,
+      "speedup": 15.180174758641272,
       "correctness": [
         {
           "case": "shape 1x1",
@@ -620,23 +620,23 @@
       "timing": [
         {
           "shape": "1x4096",
-          "baseline_ms": 18.1228,
-          "submission_ms": 1.1918,
-          "speedup": 15.2061,
+          "baseline_ms": 18.1209,
+          "submission_ms": 1.1914,
+          "speedup": 15.2095,
           "reps": 18
         },
         {
           "shape": "4x2048",
-          "baseline_ms": 36.5722,
-          "submission_ms": 2.4207,
-          "speedup": 15.1079,
+          "baseline_ms": 36.5619,
+          "submission_ms": 2.43,
+          "speedup": 15.046,
           "reps": 9
         },
         {
           "shape": "1x16384",
-          "baseline_ms": 74.6609,
-          "submission_ms": 4.9254,
-          "speedup": 15.1582,
+          "baseline_ms": 75.009,
+          "submission_ms": 4.907,
+          "speedup": 15.2861,
           "reps": 5
         }
       ]
@@ -644,7 +644,7 @@
     "gdn_decode": {
       "provided": true,
       "passed": true,
-      "speedup": 4.999009938270781,
+      "speedup": 4.979644159796365,
       "correctness": [
         {
           "case": "shape 3",
@@ -826,23 +826,23 @@
       "timing": [
         {
           "shape": "1",
-          "baseline_ms": 0.0737,
+          "baseline_ms": 0.0727,
           "submission_ms": 0.0133,
-          "speedup": 5.5385,
-          "reps": 153
+          "speedup": 5.4615,
+          "reps": 152
         },
         {
           "shape": "32",
-          "baseline_ms": 1.834,
+          "baseline_ms": 1.8401,
           "submission_ms": 0.3953,
-          "speedup": 4.6399,
+          "speedup": 4.6554,
           "reps": 72
         },
         {
           "shape": "256",
-          "baseline_ms": 15.3721,
-          "submission_ms": 3.1621,
-          "speedup": 4.8613,
+          "baseline_ms": 15.3748,
+          "submission_ms": 3.1658,
+          "speedup": 4.8565,
           "reps": 14
         }
       ]
@@ -850,7 +850,7 @@
     "gated_rmsnorm": {
       "provided": true,
       "passed": true,
-      "speedup": 6.684158288787864,
+      "speedup": 6.653283556072802,
       "correctness": [
         {
           "case": "shape 1",
@@ -1035,31 +1035,31 @@
           "baseline_ms": 0.0195,
           "submission_ms": 0.0041,
           "speedup": 4.75,
-          "reps": 157
+          "reps": 156
         },
         {
           "shape": "4096",
-          "baseline_ms": 0.0852,
-          "submission_ms": 0.0231,
-          "speedup": 3.6928,
+          "baseline_ms": 0.085,
+          "submission_ms": 0.0236,
+          "speedup": 3.6087,
           "reps": 152
         },
         {
           "shape": "65536",
-          "baseline_ms": 3.1656,
-          "submission_ms": 0.3026,
-          "speedup": 10.4626,
+          "baseline_ms": 3.1611,
+          "submission_ms": 0.3011,
+          "speedup": 10.5,
           "reps": 66
         },
         {
           "shape": "262144",
-          "baseline_ms": 12.7862,
-          "submission_ms": 1.1756,
-          "speedup": 10.8767,
+          "baseline_ms": 12.7887,
+          "submission_ms": 1.1747,
+          "speedup": 10.8871,
           "reps": 24
         }
       ]
     }
   },
-  "wall_seconds": 49.3
+  "wall_seconds": 48.5
 }
