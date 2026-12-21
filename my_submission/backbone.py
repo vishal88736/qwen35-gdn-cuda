@@ -43,6 +43,7 @@ for _fn in (
     "attn_gate_epilogue_q8_g128_launch",
     "gdn_decode_strided_fp16_launch",
     "w8g128_gemm_a16_launch",
+    "w8g128_qkvz_ba_a16_launch",
     "lm_rerank_bf16_launch",
     "lm_rerank_bf16_1pass_launch",
     "attn_prep_prefill_sage_launch",
@@ -723,9 +724,18 @@ class Backbone:
                 slot = L["slot"]
                 if use_w8a8:
                     w8a8_g128_gemm(nq, nsc, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed)
+                    torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
+                elif B <= 4:
+                    _check(
+                        _bk_lib.w8g128_qkvz_ba_a16_launch(
+                            ptr(norm_buf), ptr(L["w_qkvz_q"]), ptr(L["w_qkvz_sc"]), ptr(L["w_ba"]),
+                            ptr(self.gdn_packed), ptr(self.ba_buf), ctypes.c_int(B), s,
+                        ),
+                        "w8g128_qkvz_ba_a16_launch",
+                    )
                 else:
                     self._decode_lin(norm_buf, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed, B, _GDN_QKVZ_STRIDE, H, s)
-                torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
+                    torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
                 if self.win_k is not None:
                     _check(
                         _bk_lib.gdn_mega_win32_b64_launch(

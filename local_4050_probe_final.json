@@ -12,21 +12,21 @@
       {
         "shape": "64x512",
         "passed": true,
-        "worst_rel_l2": 0.004792943210482917,
-        "worst_max_rel": 0.0066594204091939635,
+        "worst_rel_l2": 0.004643709378173859,
+        "worst_max_rel": 0.006375791644479578,
         "metrics": [
           {
             "index": 0,
-            "rel_l2": 0.004643488757755024,
+            "rel_l2": 0.004486147764872518,
             "max_rel": 0.006172839506172839
           },
           {
             "index": 1,
-            "rel_l2": 0.004792943210482917,
-            "max_rel": 0.0066594204091939635
+            "rel_l2": 0.004643709378173859,
+            "max_rel": 0.006375791644479578
           }
         ],
-        "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 256.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 148.62 MiB is free. Including non-PyTorch memory, this process has 5.53 GiB memory in use. Of the allocated memory 5.25 GiB is allocated by PyTorch, and 181.12 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
+        "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 256.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 148.56 MiB is free. Including non-PyTorch memory, this process has 5.53 GiB memory in use. Of the allocated memory 5.25 GiB is allocated by PyTorch, and 181.12 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
       },
       {
         "shape": "1x16384",
@@ -45,9 +45,9 @@
             "max_rel": 0.0055526839482260525
           }
         ],
-        "baseline_ms": 75.8579,
-        "submission_ms": 5.0187,
-        "speedup": 15.1151,
+        "baseline_ms": 75.3469,
+        "submission_ms": 5.0668,
+        "speedup": 14.8709,
         "eff_bw_gbs": null,
         "proj_l4_ms": null
       }
@@ -70,7 +70,7 @@
             "max_rel": 1.4437522775192179e-07
           }
         ],
-        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 456.62 MiB is free. Including non-PyTorch memory, this process has 5.23 GiB memory in use. Of the allocated memory 5.11 GiB is allocated by PyTorch, and 16.88 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
+        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 456.56 MiB is free. Including non-PyTorch memory, this process has 5.23 GiB memory in use. Of the allocated memory 5.11 GiB is allocated by PyTorch, and 16.88 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
       },
       {
         "shape": "64",
@@ -89,11 +89,11 @@
             "max_rel": 1.1375455203059269e-07
           }
         ],
-        "baseline_ms": 3.7929,
-        "submission_ms": 0.7926,
-        "speedup": 4.7855,
-        "eff_bw_gbs": 170.7,
-        "proj_l4_ms": 0.5072
+        "baseline_ms": 3.7888,
+        "submission_ms": 0.7905,
+        "speedup": 4.7928,
+        "eff_bw_gbs": 171.1,
+        "proj_l4_ms": 0.5059
       }
     ],
     "gated_rmsnorm": [
@@ -109,7 +109,7 @@
             "max_rel": 0.0010548523206751054
           }
         ],
-        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 28.62 MiB is free. Including non-PyTorch memory, this process has 5.65 GiB memory in use. Of the allocated memory 5.30 GiB is allocated by PyTorch, and 257.13 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
+        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 28.56 MiB is free. Including non-PyTorch memory, this process has 5.65 GiB memory in use. Of the allocated memory 5.30 GiB is allocated by PyTorch, and 257.13 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
       },
       {
         "shape": "1024",
@@ -124,10 +124,10 @@
           }
         ],
         "baseline_ms": 0.0348,
-        "submission_ms": 0.0089,
-        "speedup": 3.9137,
-        "eff_bw_gbs": 88.5,
-        "proj_l4_ms": 0.0057
+        "submission_ms": 0.0084,
+        "speedup": 4.1686,
+        "eff_bw_gbs": 94.2,
+        "proj_l4_ms": 0.0053
       }
     ],
     "conv1d_prefill": [
@@ -148,7 +148,7 @@
             "max_rel": 0.0
           }
         ],
-        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 768.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 86.62 MiB is free. Including non-PyTorch memory, this process has 5.59 GiB memory in use. Of the allocated memory 4.93 GiB is allocated by PyTorch, and 572.44 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
+        "error": "raised during timing: OutOfMemoryError: CUDA out of memory. Tried to allocate 768.00 MiB. GPU 0 has a total capacity of 5.69 GiB of which 86.56 MiB is free. Including non-PyTorch memory, this process has 5.59 GiB memory in use. Of the allocated memory 4.93 GiB is allocated by PyTorch, and 572.44 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)"
       },
       {
         "shape": "1x16384",
@@ -167,11 +167,11 @@
             "max_rel": 0.0
           }
         ],
-        "baseline_ms": 64.8663,
-        "submission_ms": 2.4587,
-        "speedup": 26.3821,
-        "eff_bw_gbs": 163.8,
-        "proj_l4_ms": 1.5736
+        "baseline_ms": 64.898,
+        "submission_ms": 2.4318,
+        "speedup": 26.6875,
+        "eff_bw_gbs": 165.6,
+        "proj_l4_ms": 1.5563
       }
     ],
     "conv1d_decode": [
@@ -192,11 +192,11 @@
             "max_rel": 0.0
           }
         ],
-        "baseline_ms": 2.3209,
-        "submission_ms": 0.3743,
-        "speedup": 6.2008,
-        "eff_bw_gbs": 168.2,
-        "proj_l4_ms": 0.2395
+        "baseline_ms": 2.3204,
+        "submission_ms": 0.3748,
+        "speedup": 6.1913,
+        "eff_bw_gbs": 168.0,
+        "proj_l4_ms": 0.2399
       },
       {
         "shape": "64",
@@ -215,11 +215,11 @@
             "max_rel": 0.0
           }
         ],
-        "baseline_ms": 0.1903,
-        "submission_ms": 0.0512,
-        "speedup": 3.7169,
-        "eff_bw_gbs": 154.6,
-        "proj_l4_ms": 0.0328
+        "baseline_ms": 0.1905,
+        "submission_ms": 0.0497,
+        "speedup": 3.8351,
+        "eff_bw_gbs": 159.3,
+        "proj_l4_ms": 0.0318
       }
     ]
   },
@@ -231,7 +231,7 @@
       "prompt": 4096,
       "steps": 0,
       "passed": true,
-      "latency_ms": 150.608,
+      "latency_ms": 155.043,
       "unit": "ms per prefill",
       "peak_alloc_mb": 1686.6,
       "peak_reserved_mb": 2054.0
@@ -243,7 +243,7 @@
       "prompt": 512,
       "steps": 0,
       "passed": true,
-      "latency_ms": 136.501,
+      "latency_ms": 136.852,
       "unit": "ms per prefill",
       "peak_alloc_mb": 1728.9,
       "peak_reserved_mb": 2052.0
@@ -255,7 +255,7 @@
       "prompt": 4096,
       "steps": 0,
       "passed": true,
-      "latency_ms": 1134.502,
+      "latency_ms": 1147.616,
       "unit": "ms per prefill",
       "peak_alloc_mb": 3199.3,
       "peak_reserved_mb": 3372.0
@@ -267,11 +267,11 @@
       "prompt": 4096,
       "steps": 32,
       "passed": true,
-      "latency_ms": 142.506,
-      "per_step_ms": 4.453,
+      "latency_ms": 141.777,
+      "per_step_ms": 4.431,
       "unit": "total ms (32 decode steps)",
       "peak_alloc_mb": 1467.0,
-      "peak_reserved_mb": 2076.0
+      "peak_reserved_mb": 2056.0
     },
     {
       "scenario": "decode_b64_ctx1024",
@@ -280,8 +280,8 @@
       "prompt": 1024,
       "steps": 32,
       "passed": true,
-      "latency_ms": 415.749,
-      "per_step_ms": 12.992,
+      "latency_ms": 415.804,
+      "per_step_ms": 12.994,
       "unit": "total ms (32 decode steps)",
       "peak_alloc_mb": 2977.6,
       "peak_reserved_mb": 4690.0
@@ -290,44 +290,44 @@
   "part2_breakdowns": {
     "prefill_b8_t4096": {
       "label": "prefill_b8_t4096",
-      "eager_wall_ms": 1134.442,
-      "sum_events_ms": 601.326,
+      "eager_wall_ms": 1143.218,
+      "sum_events_ms": 606.159,
       "graph_replay_ms": null,
       "components": [
         {
           "component": "gemm_w8a8_body",
-          "ms": 447.5821,
-          "pct": 74.43,
+          "ms": 452.2824,
+          "pct": 74.61,
           "calls": 72
         },
         {
           "component": "conv1d_prefill_strided",
-          "ms": 85.1021,
-          "pct": 14.15,
+          "ms": 85.2473,
+          "pct": 14.06,
           "calls": 18
         },
         {
           "component": "norms_and_swiglu",
-          "ms": 33.6351,
-          "pct": 5.59,
+          "ms": 33.6243,
+          "pct": 5.55,
           "calls": 49
         },
         {
           "component": "misc",
-          "ms": 13.6745,
-          "pct": 2.27,
+          "ms": 13.6696,
+          "pct": 2.26,
           "calls": 7
         },
         {
           "component": "attn_gate_epilogue",
-          "ms": 11.1934,
-          "pct": 1.86,
+          "ms": 11.1905,
+          "pct": 1.85,
           "calls": 6
         },
         {
           "component": "gemm_ba_bf16",
-          "ms": 8.2039,
-          "pct": 1.36,
+          "ms": 8.1978,
+          "pct": 1.35,
           "calls": 18
         },
         {
@@ -338,90 +338,84 @@
         },
         {
           "component": "extract_ba_prefill",
-          "ms": 0.4465,
-          "pct": 0.07,
+          "ms": 0.4591,
+          "pct": 0.08,
           "calls": 18
         }
       ]
     },
     "decode_b1_ctx4096": {
       "label": "decode_b1_ctx4096",
-      "eager_wall_ms": 5.45,
-      "sum_events_ms": 5.055,
-      "graph_replay_ms": 4.453,
+      "eager_wall_ms": 6.967,
+      "sum_events_ms": 5.69,
+      "graph_replay_ms": 4.431,
       "components": [
         {
-          "component": "gemm_w8a16_body",
-          "ms": 3.0913,
-          "pct": 61.16,
-          "calls": 96
+          "component": "misc",
+          "ms": 2.6502,
+          "pct": 46.58,
+          "calls": 51
         },
         {
-          "component": "misc",
-          "ms": 1.5548,
-          "pct": 30.76,
-          "calls": 33
+          "component": "gemm_w8a16_body",
+          "ms": 2.3491,
+          "pct": 41.28,
+          "calls": 78
         },
         {
           "component": "norms_and_swiglu",
-          "ms": 0.2934,
-          "pct": 5.8,
+          "ms": 0.6763,
+          "pct": 11.89,
           "calls": 74
         },
         {
-          "component": "gemm_ba_bf16",
-          "ms": 0.1019,
-          "pct": 2.02,
-          "calls": 18
-        },
-        {
           "component": "lm_rerank_bf16",
-          "ms": 0.0133,
-          "pct": 0.26,
+          "ms": 0.0143,
+          "pct": 0.25,
           "calls": 1
         }
       ]
     },
     "decode_b64_ctx1024": {
       "label": "decode_b64_ctx1024",
-      "eager_wall_ms": 12.975,
-      "sum_events_ms": 11.239,
-      "graph_replay_ms": 12.992,
+      "eager_wall_ms": 13.001,
+      "sum_events_ms": 11.259,
+      "graph_replay_ms": 12.994,
       "components": [
         {
           "component": "misc",
-          "ms": 6.6119,
-          "pct": 58.83,
+          "ms": 6.6069,
+          "pct": 58.68,
           "calls": 33
         },
         {
           "component": "gemm_w8a8_body",
-          "ms": 2.4087,
-          "pct": 21.43,
+          "ms": 2.4018,
+          "pct": 21.33,
           "calls": 66
         },
         {
           "component": "lm_head_gemm",
-          "ms": 1.6097,
-          "pct": 14.32,
+          "ms": 1.6087,
+          "pct": 14.29,
           "calls": 1
         },
         {
           "component": "norms_and_swiglu",
-          "ms": 0.243,
-          "pct": 2.16,
+          "ms": 0.2615,
+          "pct": 2.32,
           "calls": 50
         },
         {
           "component": "gemm_ba_bf16",
-          "ms": 0.2025,
-          "pct": 1.8,
+          "ms": 0.2198,
+          "pct": 1.95,
           "calls": 18
         },
         {
           "component": "gemm_w8a16_body",
-          "ms": 0.1628,
-          "pct": 1.45,
+          "ms": 0.1608,
+          "pct": 1.43,
           "calls": 6
         }
       ]
@@ -433,7 +427,7 @@
       "top1_strict": 0.96875,
       "positions": 32,
       "mismatches": 1,
-      "kl_mean": 0.0025339934232243965,
+      "kl_mean": 0.0025379526741410603,
       "kl_max": 0.008374842264085601,
       "finite": true,
       "passed": false
@@ -469,5 +463,5 @@
       "passed": true
     }
   },
-  "wall_seconds": 37.1
+  "wall_seconds": 38.5
 }

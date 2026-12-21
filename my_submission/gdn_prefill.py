@@ -168,13 +168,27 @@ def _get_num_sms(device: torch.device) -> int:
     return n
 
 
-def gdn_prefill_fast(qkv, a, b, A_log, dt_bias, bt=64, bv=None, nw1=2, nw3=4, ns3=1, k_reload=False, S_out=None):
+def gdn_prefill_fast(qkv, a, b, A_log, dt_bias, bt=None, bv=None, nw1=2, nw3=4, ns3=None, k_reload=False, S_out=None):
     B, T, C = qkv.shape
     H = 16
     D = 128
+    num_sms = _get_num_sms(qkv.device)
     if bv is None:
         # Use BV=32 when BV=64's grid (B * 16 * 2) would leave SMs idle (e.g. 1x16384 on 58-SM L4).
-        bv = 32 if (B * H * 2 < _get_num_sms(qkv.device)) else 64
+        bv = 32 if (B * H * 2 < num_sms) else 64
+    if bt is None:
+        # BT=32, ns3=2 (47.7 KB smem = 2 CTAs/SM, 86 spills vs 128) beats BT=64 once the grid
+        # saturates 2+ CTAs/SM (e.g. 4x2048 and 64x512 on both 20-SM 4050 and 58-SM L4).
+        if bv == 64 and T >= 512 and (B * H * 2 >= num_sms * 2):
+            bt = 32
+            if ns3 is None:
+                ns3 = 2
+        else:
+            bt = 64
+            if ns3 is None:
+                ns3 = 1
+    elif ns3 is None:
+        ns3 = 1
     NT = triton.cdiv(T, bt)
     n_chunks = B * H * NT
 

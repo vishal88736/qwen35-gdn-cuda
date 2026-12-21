@@ -1327,6 +1327,124 @@ __global__ void w8g128_gemm_a16_kernel(
     }
 }
 
+// Fused w_qkvz (W8g128 [8192, 1024]) + w_ba (exact BF16 [32, 1024]) for B <= 4 decode.
+// Extra blocks (blockIdx.x >= gn_qkvz) compute w_ba with 1 row/warp on the same L2-hot x,
+// eliminating 18 launches/step (576 launches/32 steps) with bit-exact parity and 0 spills.
+template <int BM, int WARPS>
+__global__ void w8g128_qkvz_ba_a16_kernel(
+    const __nv_bfloat16* __restrict__ x,      // [B, 1024]
+    const int8_t* __restrict__ w_q,           // [8192, 1024]
+    const float* __restrict__ w_sc,           // [8192, 8]
+    const __nv_bfloat16* __restrict__ w_ba,   // [32, 1024] bf16
+    __nv_bfloat16* __restrict__ out_qkvz,     // [B, 8192]
+    __nv_bfloat16* __restrict__ out_ba,       // [B, 32]
+    int B,
+    int gn_qkvz
+) {
+    constexpr int N = 8192, K = 1024, NG = 8, NBA = 32;
+    const int warp_id = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int b0 = blockIdx.y * BM;
+    const int valid_b = (b0 + BM <= B) ? BM : (B - b0);
+
+    if (blockIdx.x < gn_qkvz) {
+        const int n = blockIdx.x * WARPS + warp_id;
+        if (n >= N) return;
+        float acc[BM];
+        #pragma unroll
+        for (int m = 0; m < BM; ++m) acc[m] = 0.0f;
+
+        const int8_t* w_row = w_q + (int64_t)n * K;
+        const float* sc_row = w_sc + (int64_t)n * NG;
+
+        #pragma unroll
+        for (int k_base = 0; k_base < K; k_base += 512) {
+            const int k = k_base + lane * 16;
+            const float sc = __ldcs(sc_row + (k >> 7));
+            const int4 wv = __ldcs(reinterpret_cast<const int4*>(w_row + k));
+            const int8_t* wb = reinterpret_cast<const int8_t*>(&wv);
+            if (valid_b == BM) {
+                #pragma unroll
+                for (int m = 0; m < BM; ++m) {
+                    const __nv_bfloat16* xp = x + (int64_t)(b0 + m) * K + k;
+                    const bf16x8 x0 = *reinterpret_cast<const bf16x8*>(xp);
+                    const bf16x8 x1 = *reinterpret_cast<const bf16x8*>(xp + 8);
+                    const __nv_bfloat162* p0 = reinterpret_cast<const __nv_bfloat162*>(x0.v);
+                    const __nv_bfloat162* p1 = reinterpret_cast<const __nv_bfloat162*>(x1.v);
+                    float dot = 0.0f;
+                    #pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+                        float2 f0 = __bfloat1622float2(p0[i]);
+                        float2 f1 = __bfloat1622float2(p1[i]);
+                        dot = fmaf(static_cast<float>(wb[2 * i]),         f0.x, dot);
+                        dot = fmaf(static_cast<float>(wb[2 * i + 1]),     f0.y, dot);
+                        dot = fmaf(static_cast<float>(wb[8 + 2 * i]),     f1.x, dot);
+                        dot = fmaf(static_cast<float>(wb[8 + 2 * i + 1]), f1.y, dot);
+                    }
+                    acc[m] = fmaf(dot, sc, acc[m]);
+                }
+            } else {
+                for (int m = 0; m < valid_b; ++m) {
+                    const __nv_bfloat16* xp = x + (int64_t)(b0 + m) * K + k;
+                    const bf16x8 x0 = *reinterpret_cast<const bf16x8*>(xp);
+                    const bf16x8 x1 = *reinterpret_cast<const bf16x8*>(xp + 8);
+                    const __nv_bfloat162* p0 = reinterpret_cast<const __nv_bfloat162*>(x0.v);
+                    const __nv_bfloat162* p1 = reinterpret_cast<const __nv_bfloat162*>(x1.v);
+                    float dot = 0.0f;
+                    #pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+                        float2 f0 = __bfloat1622float2(p0[i]);
+                        float2 f1 = __bfloat1622float2(p1[i]);
+                        dot = fmaf(static_cast<float>(wb[2 * i]),         f0.x, dot);
+                        dot = fmaf(static_cast<float>(wb[2 * i + 1]),     f0.y, dot);
+                        dot = fmaf(static_cast<float>(wb[8 + 2 * i]),     f1.x, dot);
+                        dot = fmaf(static_cast<float>(wb[8 + 2 * i + 1]), f1.y, dot);
+                    }
+                    acc[m] = fmaf(dot, sc, acc[m]);
+                }
+            }
+        }
+        #pragma unroll
+        for (int m = 0; m < BM; ++m) {
+            if (m < valid_b) {
+                const float tot = warp_sum(acc[m]);
+                if (lane == 0) out_qkvz[(int64_t)(b0 + m) * N + n] = __float2bfloat16_rn(tot);
+            }
+        }
+    } else {
+        const int n = (blockIdx.x - gn_qkvz) * WARPS + warp_id;
+        if (n >= NBA) return;
+        const __nv_bfloat16* wr = w_ba + (int64_t)n * K;
+        float acc[BM];
+        #pragma unroll
+        for (int m = 0; m < BM; ++m) acc[m] = 0.0f;
+        #pragma unroll
+        for (int k_base = 0; k_base < K; k_base += 256) {
+            const int k = k_base + lane * 8;
+            const bf16x8 wv = *reinterpret_cast<const bf16x8*>(wr + k);
+            const __nv_bfloat162* wp = reinterpret_cast<const __nv_bfloat162*>(wv.v);
+            for (int m = 0; m < valid_b; ++m) {
+                const bf16x8 xv = *reinterpret_cast<const bf16x8*>(x + (int64_t)(b0 + m) * K + k);
+                const __nv_bfloat162* xp = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+                #pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    float2 wf = __bfloat1622float2(wp[i]);
+                    float2 xf = __bfloat1622float2(xp[i]);
+                    acc[m] = fmaf(wf.x, xf.x, acc[m]);
+                    acc[m] = fmaf(wf.y, xf.y, acc[m]);
+                }
+            }
+        }
+        #pragma unroll
+        for (int m = 0; m < BM; ++m) {
+            if (m < valid_b) {
+                const float tot = warp_sum(acc[m]);
+                if (lane == 0) out_ba[(int64_t)(b0 + m) * NBA + n] = __float2bfloat16_rn(tot);
+            }
+        }
+    }
+}
+
 } // namespace
 
 extern "C" int rmsnorm_1024_q8_g128_launch(
@@ -1442,6 +1560,28 @@ extern "C" int w8g128_gemm_a16_launch(
         w8g128_gemm_a16_kernel<32><<<grid, 128, 0, s>>>(
             reinterpret_cast<const __nv_bfloat16*>(x), reinterpret_cast<const int8_t*>(w_q),
             reinterpret_cast<const float*>(w_sc), reinterpret_cast<__nv_bfloat16*>(out), B, N, K);
+    }
+    return static_cast<int>(cudaGetLastError());
+}
+
+extern "C" int w8g128_qkvz_ba_a16_launch(
+    const void* x, const void* w_q, const void* w_sc, const void* w_ba,
+    void* out_qkvz, void* out_ba, int B, void* stream
+) {
+    if (B <= 0) return 0;
+    cudaStream_t s = reinterpret_cast<cudaStream_t>(stream);
+    const auto xp = reinterpret_cast<const __nv_bfloat16*>(x);
+    const auto qp = reinterpret_cast<const int8_t*>(w_q);
+    const auto sp = reinterpret_cast<const float*>(w_sc);
+    const auto bp = reinterpret_cast<const __nv_bfloat16*>(w_ba);
+    const auto oq = reinterpret_cast<__nv_bfloat16*>(out_qkvz);
+    const auto ob = reinterpret_cast<__nv_bfloat16*>(out_ba);
+    if (B == 1) {
+        const int gn = 8192 / 8;
+        w8g128_qkvz_ba_a16_kernel<1, 8><<<dim3(gn + 4, 1), 256, 0, s>>>(xp, qp, sp, bp, oq, ob, B, gn);
+    } else {
+        const int gn = 8192 / 4;
+        w8g128_qkvz_ba_a16_kernel<4, 4><<<dim3(gn + 8, static_cast<unsigned int>((B + 3) / 4)), 128, 0, s>>>(xp, qp, sp, bp, oq, ob, B, gn);
     }
     return static_cast<int>(cudaGetLastError());
 }
