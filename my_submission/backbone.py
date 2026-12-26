@@ -232,6 +232,11 @@ class Backbone:
                     q_norm_p1=(1.0 + weights[q + "q_norm.weight"].float()).contiguous(),
                     k_norm_p1=(1.0 + weights[q + "k_norm.weight"].float()).contiguous(),
                 )
+            # Prefill walks a fixed K group across many output channels.
+            # Keep the original contiguous scales for the decode GEMV kernels.
+            for key in ("wg_sc", "wu_sc", "w_dn_sc", "w_out_sc", "w_o_sc"):
+                if key in L:
+                    L[key + "_prefill"] = L[key].t().contiguous().t()
             self.layers.append(L)
         del h128
 
@@ -511,7 +516,7 @@ class Backbone:
                         ),
                         "gated_rmsnorm_strided_q8_g128_launch",
                     )
-                w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc"], h, add_res=True)
+                w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc_prefill"], h, add_res=True)
             else:
                 slot = L["slot"]
                 ck_sub = self.cache_k[slot][b0:b1]
@@ -556,7 +561,7 @@ class Backbone:
                     ),
                     "attn_gate_epilogue_q8_g128_launch",
                 )
-                w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc"], h, add_res=True)
+                w8a8_g128_gemm(out_attn_q, out_attn_sc, L["w_o_q"], L["w_o_sc_prefill"], h, add_res=True)
 
             # post_attention_layernorm -> Q8 g128 (H_128-rotated; residual already added in GEMM epilogue)
             _check(
@@ -569,10 +574,10 @@ class Backbone:
 
             # MLP (fused W8A8 gate+up + SwiGLU + H_128 + INT8 g128 quant; zero [N, 7168] HBM write)
             w8a8_g128_mlp_swiglu_h128_q8(
-                norm_q, norm_sc, L["wg_q"], L["wg_sc"], L["wu_q"], L["wu_sc"],
+                norm_q, norm_sc, L["wg_q"], L["wg_sc_prefill"], L["wu_q"], L["wu_sc_prefill"],
                 self.h128_sign_bf, mlp_act_q, mlp_act_sc,
             )
-            w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc"], h, add_res=True)
+            w8a8_g128_gemm(mlp_act_q, mlp_act_sc, L["w_dn_q"], L["w_dn_sc_prefill"], h, add_res=True)
 
             # Next layer input_layernorm (or final norm UNROTATED on last token only; residual already in h)
             if i + 1 < n_layers:
