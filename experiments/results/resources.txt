@@ -1,0 +1,218 @@
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+ Function <unnamed>::gdn_mega_fp16_b1_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, const float *, __half *, __nv_bfloat16 *, int, int, float):
+  REG:165 STACK:0 SHARED:5928 LOCAL:0 CONSTANT[0]:436 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::inc_pos_win_kernel(int *, int *):
+  REG:12 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gdn_win32_flush_all18_kernel(__half *, const __half *, const __half *, const float *, const int *, int):
+  REG:190 STACK:0 SHARED:20608 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gdn_mega_win32_b64_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, const float *, const __half *, __half *, __half *, float *, const int *, signed char *, float *, int, int, float):
+  REG:72 STACK:0 SHARED:10428 LOCAL:0 CONSTANT[0]:476 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w6a16_g128_lm_gemv_kernel<(int)2, (int)4>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, const __half *, __nv_bfloat16 *, int, int):
+  REG:45 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:400 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w6a16_g128_lm_gemv_kernel<(int)1, (int)4>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, const __half *, __nv_bfloat16 *, int, int):
+  REG:42 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:400 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::fwht_1024_copy_kernel(const __nv_bfloat16 *, __nv_bfloat16 *):
+  REG:18 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::attn_decode_splitkv_stage1_q8_kernel<(int)8>(const __nv_bfloat16 *, const signed char *, const __nv_bfloat16 *, const signed char *, const __nv_bfloat16 *, const int *, float *, float *, int, int):
+  REG:48 STACK:0 SHARED:4352 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::attn_decode_splitkv_stage1_q8_kernel<(int)16>(const __nv_bfloat16 *, const signed char *, const __nv_bfloat16 *, const signed char *, const __nv_bfloat16 *, const int *, float *, float *, int, int):
+  REG:56 STACK:0 SHARED:8704 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::attn_prep_prefill_sage_kernel<(int)16>(const __nv_bfloat16 *, const float *, const float *, const __nv_bfloat16 *, const __nv_bfloat16 *, signed char *, float *, __nv_bfloat16 *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, float *, float *, int, int, int, float):
+  REG:64 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:488 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::attn_sage_reduce_kv_stats_kernel(const float *, const float *, float *, float *, int, float):
+  REG:46 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::attn_prep_decode_q8_kernel(const __nv_bfloat16 *, const float *, const float *, const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, int, float):
+  REG:40 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:448 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::attn_prep_prefill_q8_kernel(const __nv_bfloat16 *, const float *, const float *, const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, signed char *, __nv_bfloat16 *, int, int, float):
+  REG:40 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:460 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::lm_rerank_1pass_s2_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const int *, const <unnamed>::r1_cand_t *, __nv_bfloat16 *, int, float):
+  REG:38 STACK:0 SHARED:2340 LOCAL:0 CONSTANT[0]:408 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::lm_rerank_1pass_s1_kernel(const __nv_bfloat16 *, float *, int *, <unnamed>::r1_cand_t *, int, float):
+  REG:36 STACK:0 SHARED:16424 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::lm_rerank_exact_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, __nv_bfloat16 *, int, float):
+  REG:40 STACK:0 SHARED:3104 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::lm_row_max_kernel(const __nv_bfloat16 *, float *, int):
+  REG:30 STACK:0 SHARED:32 LOCAL:0 CONSTANT[0]:372 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_qkvz_ba_a16_kernel<(int)4, (int)4>(const __nv_bfloat16 *, const signed char *, const float *, const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, int):
+  REG:56 STACK:0 SHARED:0 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:408 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_qkvz_ba_a16_kernel<(int)1, (int)8>(const __nv_bfloat16 *, const signed char *, const float *, const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, int):
+  REG:48 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:408 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_gemm_a16_kernel<(int)32, (int)4>(const __nv_bfloat16 *, const signed char *, const float *, __nv_bfloat16 *, int, int, int):
+  REG:84 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_gemm_a16_kernel<(int)16, (int)4>(const __nv_bfloat16 *, const signed char *, const float *, __nv_bfloat16 *, int, int, int):
+  REG:66 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_gemm_a16_kernel<(int)8, (int)4>(const __nv_bfloat16 *, const signed char *, const float *, __nv_bfloat16 *, int, int, int):
+  REG:68 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_gemm_a16_kernel<(int)4, (int)4>(const __nv_bfloat16 *, const signed char *, const float *, __nv_bfloat16 *, int, int, int):
+  REG:50 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::w8g128_gemm_a16_kernel<(int)1, (int)8>(const __nv_bfloat16 *, const signed char *, const float *, __nv_bfloat16 *, int, int, int):
+  REG:48 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gdn_decode_strided_fp16_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __half *, __nv_bfloat16 *, int, int, int):
+  REG:64 STACK:0 SHARED:1584 LOCAL:0 CONSTANT[0]:420 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::attn_gate_epilogue_q8_g128_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, signed char *, float *, int, long):
+  REG:29 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:400 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gated_rmsnorm_strided_q8_g128_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, signed char *, float *, long, int, int, float):
+  REG:40 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:412 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::add_rmsnorm_1024_q8_g128_kernel(__nv_bfloat16 *, const __nv_bfloat16 *, const float *, signed char *, float *, __nv_bfloat16 *, float, int):
+  REG:40 STACK:0 SHARED:16 LOCAL:0 CONSTANT[0]:408 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::rmsnorm_1024_q8_g128_kernel(const __nv_bfloat16 *, const float *, signed char *, float *, __nv_bfloat16 *, float, int):
+  REG:34 STACK:0 SHARED:16 LOCAL:0 CONSTANT[0]:400 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function void <unnamed>::conv1d_prefill_strided_kernel<(int)64>(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, int, int):
+  REG:52 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::inc_pos_kernel(int *):
+  REG:8 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:360 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::attn_decode_merge_gated_kernel(const float *, const float *, const __nv_bfloat16 *, __nv_bfloat16 *, int):
+  REG:40 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:388 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gated_rmsnorm_strided_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, __nv_bfloat16 *, long, int, int, float):
+  REG:40 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:404 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::conv1d_decode_strided_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int, int):
+  REG:22 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::extract_ba_prefill_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, long, int, int, int):
+  REG:28 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::swiglu_packed_kernel(const __nv_bfloat16 *, __nv_bfloat16 *):
+  REG:28 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::add_rmsnorm_1024_kernel(__nv_bfloat16 *, const __nv_bfloat16 *, const float *, __nv_bfloat16 *, float, int):
+  REG:36 STACK:0 SHARED:16 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::rmsnorm_1024_kernel(const __nv_bfloat16 *, const float *, __nv_bfloat16 *, float, int):
+  REG:31 STACK:0 SHARED:16 LOCAL:0 CONSTANT[0]:384 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::embed_gather_1024_kernel(const long *, const __nv_bfloat16 *, __nv_bfloat16 *):
+  REG:18 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:376 TEXTURE:0 SURFACE:0 SAMPLER:0
+
+Fatbin ptx code:
+================
+arch = sm_89
+code version = [9,5]
+host = linux
+compile_size = 64bit
+compressed
+ptxasOptions =
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+ Function void <unnamed>::conv1d_prefill_kernel<(int)64>(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, int):
+  REG:54 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::conv1d_decode_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int):
+  REG:22 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:388 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function <unnamed>::gated_rmsnorm_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, __nv_bfloat16 *, long, float):
+  REG:39 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:396 TEXTURE:0 SURFACE:0 SAMPLER:0
+
+Fatbin ptx code:
+================
+arch = sm_89
+code version = [9,5]
+host = linux
+compile_size = 64bit
+compressed
+ptxasOptions =
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+ Function <unnamed>::gdn_decode_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, float *, __nv_bfloat16 *):
+  REG:65 STACK:0 SHARED:1584 LOCAL:0 CONSTANT[0]:408 TEXTURE:0 SURFACE:0 SAMPLER:0
+
+Fatbin ptx code:
+================
+arch = sm_89
+code version = [9,5]
+host = linux
+compile_size = 64bit
+compressed
+ptxasOptions =
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+
+Fatbin elf code:
+================
+arch = sm_89
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:0
+ Function void <unnamed>::solve_tril_64_kernel<float>(T1 *, long):
+  REG:56 STACK:0 SHARED:20864 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function solve_tril_16_bf16_kernel(__nv_bfloat16 *, long):
+  REG:40 STACK:64 SHARED:4352 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function solve_tril_32_bf16_kernel(__nv_bfloat16 *, long):
+  REG:40 STACK:64 SHARED:5312 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function solve_tril_64_bf16_fast_kernel(__nv_bfloat16 *, long):
+  REG:40 STACK:64 SHARED:20864 LOCAL:0 CONSTANT[0]:368 TEXTURE:0 SURFACE:0 SAMPLER:0
+
+Fatbin ptx code:
+================
+arch = sm_89
+code version = [9,5]
+host = linux
+compile_size = 64bit
+compressed
+ptxasOptions =
