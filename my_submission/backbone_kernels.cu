@@ -3038,6 +3038,19 @@ __global__ void gdn_mega_win32_b64_kernel(
             }
         }
         fwht_128_halfwarp(vals);
+        // A null scale destination selects the W8A16 projection path.
+        // Store the rotated values once, without an INT8 round trip.
+        if (out_sc == nullptr) {
+            if (ky == 0) {
+                bf16x8 yv;
+                auto* yp = reinterpret_cast<__nv_bfloat162*>(yv.v);
+                #pragma unroll
+                for (int i = 0; i < 4; ++i)
+                    yp[i] = __floats2bfloat162_rn(vals[2*i], vals[2*i+1]);
+                reinterpret_cast<bf16x8*>(out_q)[(bh * D + v_col) / 8] = yv;
+            }
+            return;
+        }
         float amax = 0.0f;
         #pragma unroll
         for (int i = 0; i < 8; ++i) amax = fmaxf(amax, fabsf(vals[i]));

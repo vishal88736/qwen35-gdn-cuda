@@ -79,17 +79,32 @@ def _make_hadamard_128(device: torch.device) -> torch.Tensor:
     return (h * (128.0 ** -0.5)).contiguous()
 
 
+def _refine_scale(wg, limit):
+    peak = wg.abs().amax(-1, keepdim=True).clamp_min_(1e-12)
+    best = peak / limit
+    err = (wg - (wg / best).round() * best).square().sum(-1, keepdim=True)
+    for delta in (-1., -0.5, 0., 0.5, 1., 1.5, 2.):
+        q = (wg / (peak / (limit + delta))).round_().clamp_(-limit, limit)
+        # Optimal real scale for fixed integer codes.
+        fit = (wg * q).sum(-1, keepdim=True) / q.square().sum(-1, keepdim=True).clamp_min_(1.)
+        fit.clamp_min_(1e-12)
+        candidate = (wg - q * fit).square_().sum(-1, keepdim=True)
+        best = torch.where(candidate < err, fit, best)
+        err = torch.minimum(err, candidate)
+    return best.squeeze(-1)
+
+
 def _rotate_and_quantize_i8_g128(w: torch.Tensor, h128: torch.Tensor):
     """Blockwise W @ H_128 in fp32 (chunked for low peak VRAM) -> symmetric INT8 g128."""
     N, K = w.shape
     assert K % 128 == 0, f"K={K} must be divisible by 128"
     q = torch.empty((N, K), device=w.device, dtype=torch.int8)
     sc = torch.empty((N, K // 128), device=w.device, dtype=torch.float32)
-    chunk = 16384
+    chunk = 2048
     for i in range(0, N, chunk):
         j = min(i + chunk, N)
         wg = w[i:j].float().view(j - i, K // 128, 128) @ h128
-        s_ = wg.abs().amax(dim=-1).clamp(min=1e-12) / 127.0
+        s_ = _refine_scale(wg, 127)
         q[i:j] = (wg / s_.unsqueeze(-1)).round().clamp(-127, 127).to(torch.int8).view(j - i, K)
         sc[i:j] = s_
     return q, sc
@@ -102,7 +117,7 @@ def _rotate_and_quantize_w6_g128_split(w: torch.Tensor, h128: torch.Tensor):
     lo4 = torch.empty((N, K // 2), device=w.device, dtype=torch.uint8)
     hi2 = torch.empty((N, K // 4), device=w.device, dtype=torch.uint8)
     sc = torch.empty((N, K // 128), device=w.device, dtype=torch.float16)
-    chunk = 16384
+    chunk = 2048
     for i in range(0, N, chunk):
         j = min(i + chunk, N)
         wg = w[i:j].float().view(j - i, K // 128, 128) @ h128
@@ -358,9 +373,9 @@ class Backbone:
         self.cache_k_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.cache_v_sc = [torch.empty((B, d.n_kv_heads, max_len, d.head_dim // 64), device=dev, dtype=dt) for _ in range(n_attn)]
         self.conv_states = [torch.empty((B, d.conv_dim, d.conv_k), device=dev, dtype=dt) for _ in range(n_gdn)]
-        # Use W=32 window-unrolled read-only FP16 S0 at B>=64 (-33% S0 HBM, higher accuracy);
+        # Defer state writes for 32 steps at B>=32. Keep BF16 activations below B=64.
         # keep contiguous [n_gdn, ...] allocations so one batched launch flushes all 18 layers.
-        if B >= 64:
+        if B >= 32:
             self._win_s0_all = torch.empty((n_gdn, B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16)
             self._win_k_all = torch.empty((n_gdn, B, d.lin_heads, 32, d.lin_dk), device=dev, dtype=torch.float16)
             self._win_u_all = torch.empty((n_gdn, B, d.lin_heads, 32, d.lin_dv), device=dev, dtype=torch.float16)
@@ -747,13 +762,17 @@ class Backbone:
                             ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]),
                             ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]), ptr(L["norm_w"]),
                             ptr(self.ssm_states[slot]), ptr(self.win_k[slot]), ptr(self.win_u[slot]),
-                            ptr(self.win_g[slot]), ptr(self.win_pos), ptr(yq), ptr(ysc),
+                            ptr(self.win_g[slot]), ptr(self.win_pos),
+                            ptr(yq) if use_w8a8 else ptr(self.gdn_y), ptr(ysc) if use_w8a8 else _NULL,
                             ctypes.c_int(B), ctypes.c_int(_GDN_QKVZ_STRIDE),
                             ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
                         ),
                         "gdn_mega_win32_b64_launch",
                     )
-                    w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
+                    if use_w8a8:
+                        w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
+                    else:
+                        self._decode_lin(self.gdn_y, L["w_out_q"], L["w_out_sc"], res_buf, B, H, d.lin_heads * d.lin_dv, s)
                 elif B <= 4:
                     _check(
                         _bk_lib.gdn_mega_fp16_b1_launch(
