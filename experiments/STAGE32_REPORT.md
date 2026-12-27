@@ -1,11 +1,15 @@
-# Stage 32 Validation & Promotion Report
+# Stage 32 Validation Report — Experimental / Held Back (Not Release-Ready)
 
-Base checkpoint: frozen Stage 31 commit `090a69d`.
-Promoted source: `ada-lab/my_submission/` (= `s32_cand_nt`). Prior Stage 31 submission preserved at `experiments/.build/s32/my_submission_s31_bak/`. `my_submission/score.json`, `my_submission/docs/`, `evaluate.py`, `gdnbench/`, `data/`, `l4_scoring_probe.py`, previous results, and `experiments/heldout32.json` were left untouched. No PDFs were generated. No push was performed.
+Base / restored canonical source: frozen Stage 31 commit `090a69d` (`ada-lab/my_submission/` restored to `090a69d` in a follow-up commit).
+Experimental Stage 32 candidate (`s32_cand_nt`): commit `04dde2d`, preserved on local branch `perf/stage32-l40s-experimental` and retrievable via `git archive 04dde2d:my_submission`.
+
+> **HOLD / NOT RELEASE-READY:** Because the hard per-group gate requires **>= 98.40% top-1 and mean KL <= 0.005 on EACH of the 7 groups**, **neither Stage 32 nor the frozen Stage 31 fallback is release-ready.** On Modal `NVIDIA L40S` (`torch 2.14.0+cu130`), **both** Stage 32 candidates (`s32_cand_nt` and `s32_cand_e8_nt`) failed `s32_810` (`50/3072 = 98.37%`), so Stage 32 is **held back as experimental and NOT promoted**. Stage 31 (`090a69d`) also fails the gate locally (`b1_stress_2 = 29/1024 = 97.17%`) and on L40S (`b1_stress = 21/1024 = 97.95%`, `b1_stress_2 = 19/1024 = 98.14%`, `s32_810 = 50/3072 = 98.37%`).
+
+`my_submission/score.json`, `my_submission/docs/`, `evaluate.py`, `gdnbench/`, `data/`, `l4_scoring_probe.py`, previous results, and `experiments/heldout32.json` were left untouched. No PDFs were generated. No push was performed.
 
 > **GPU distinction:** Local runs used **NVIDIA GeForce RTX 4050 Laptop GPU** (6 GiB, `sm_89`, Torch `2.16.0+cu132`, Triton `3.9.0`). The single authorized Modal session (`ap-eRGSJ2ihVT7dHL01v1tB8d`, `timeout=1200`, `retries=0`, `374.7 s` wall) ran on **`NVIDIA L40S`** (142 SMs, 45.5 GiB, 96 MB L2, `sm_89`, Torch `2.14.0+cu130`, CUDA `13.0`, Triton `3.8.0`) — **NOT** NVIDIA L4 (24 GiB, 58 SMs). No L4 result is claimed.
 
-## 1. Summary of Changes in `ada-lab/my_submission/` (`s32_cand_nt`)
+## 1. Summary of Experimental Stage 32 Changes (`04dde2d`, Held Back)
 
 1. **General B1 precision fix (`backbone.py`):** Restored W8g128 on all 24 layers for B1 QKV/QKVZ input projections and MLP down projections (dropping `proj6` / `dn6`). Root-cause ablation proved W6 QKV+down — not the LM head, FP16 GDN state, or SageAttention2 — caused Stage 31's `b1_stress_2` failure (`29/1024` misses locally; `21/1024` and `19/1024` on `torch 2.14.0`).
 2. **W4g64 B1 LM head (`backbone.py`, `w4_lm25.cu`):** Uses packed W4g64 (`margin=16.0`, `rerank_hist_cap_launch` with `cap=512`) at `B == 1` instead of W5g64. Retains `cap=512` and passes all 8 `test_cap31.py` tie/budget cases.
@@ -51,7 +55,7 @@ Restoring W8 on B1 QKV + down cuts `b1_stress` KL by `50%` (`0.00357 -> 0.00177`
 | `w8qd_w4_i8r_acc` (per-row INT8) | **31 (0.00233)** | **18 (0.00284)** | 14 (0.00241) | 44 (0.00218) | 47 (0.00209) | **58 (0.00216)** | **55 (0.00220)** | FAIL (3/7) |
 | `s32_cand_d6b` (W6 dn B≥32) | 23 (0.00195) | 15 (0.00224) | 8 (0.00190) | 46 (0.00264) | **54 (0.00257)** | **52 (0.00262)** | 44 (0.00259) | FAIL (5/7) |
 | `s32_cand_e8_nt` | 22 (0.00189) | 15 (0.00287) | 10 (0.00244) | 41 (0.00215) | 38 (0.00213) | 45 (0.00214) | 33 (0.00211) | PASS (7/7) |
-| **`s32_cand_nt` (promoted)** | **22 (0.00186)** | **15 (0.00224)** | **8 (0.00190)** | **41 (0.00215)** | **38 (0.00213)** | **45 (0.00214)** | **33 (0.00211)** | **PASS (7/7)** |
+| **`s32_cand_nt` (experimental, held back)** | **22 (0.00186)** | **15 (0.00224)** | **8 (0.00190)** | **41 (0.00215)** | **38 (0.00213)** | **45 (0.00214)** | **33 (0.00211)** | **PASS (7/7 local only)** |
 
 ### 3.2 Modal `NVIDIA L40S` (`torch 2.14.0+cu130`, NOT L4)
 
@@ -61,11 +65,11 @@ Raw JSON: [l40s_stage32.json](results/stage32/l40s_stage32.json).
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `base` (Stage 31) | 20 (0.00164) | **21 (0.00359) FAIL** | **19 (0.00276) FAIL** | **50 (0.00158) FAIL** | 39 (0.00155) | 45 (0.00162) | 37 (0.00163) |
 | `s32_cand_e8_nt` | 21 (0.00188) | 14 (0.00292) PASS | 16 (0.00243) PASS | **50 (0.00212) FAIL** | 39 (0.00209) | 45 (0.00216) | 37 (0.00215) |
-| **`s32_cand_nt` (promoted)** | **20 (0.00184)** | **13 (0.00227) PASS** | **13 (0.00188) PASS** | **50 (0.00212) FAIL** | 39 (0.00209) | 45 (0.00216) | 37 (0.00215) |
+| **`s32_cand_nt` (experimental, held back)** | **20 (0.00184)** | **13 (0.00227) PASS** | **13 (0.00188) PASS** | **50 (0.00212) FAIL** | 39 (0.00209) | 45 (0.00216) | 37 (0.00215) |
 
-Honest caveats:
-- On `torch 2.14.0`, **`base` (Stage 31) failed BOTH B1 stress suites** (`b1_stress = 97.95%`, below even the 98.0% competition threshold; `b1_stress_2 = 98.14%`), whereas **`s32_cand_nt` passes both with 3-miss margin (`13/1024 = 98.73%`)** and `0.00055–0.00065` lower KL than `s32_cand_e8_nt` (`16/1024` = 0-miss margin on `b1_stress_2`). That is why `s32_cand_nt` was promoted over `s32_cand_e8_nt`.
-- **`s32_810` returned `50/3072` (`98.37%`)** on `torch 2.14.0` for **all three builds identically** (`base`, `s32_cand_e8_nt`, `s32_cand_nt`), just 1 miss (`0.03%`) shy of the strict `98.40%` internal gate (well above `98.0%`). All 12,288 `s32` positions had **identical miss counts** (`50 / 39 / 45 / 37`) between `base` and both Stage 32 candidates, confirming the batched W4g64 LM head added zero misses on `torch 2.14.0`.
+Gate failure / hold-back status:
+- On `torch 2.14.0`, **`base` (Stage 31) failed 3/7 groups** (`b1_stress = 21/1024 = 97.95%`, `b1_stress_2 = 19/1024 = 98.14%`, `s32_810 = 50/3072 = 98.37%`).
+- **`s32_cand_nt` repaired both B1 groups on `torch 2.14.0`** (`13/1024 = 98.73%` each, `0.00055–0.00065` lower KL than `s32_cand_e8_nt`'s `14` and `16/1024`), **but both Stage 32 candidates still failed `s32_810` (`50/3072 = 98.37%`)** — identical miss counts (`50 / 39 / 45 / 37`) to `base` across all 12,288 `s32` positions. Because `>= 98.40%` is a hard gate on **each** of the 7 groups, **Stage 32 is held back as experimental (`04dde2d`, branch `perf/stage32-l40s-experimental`) and `ada-lab/my_submission/` is restored to `090a69d`. Neither Stage 31 nor Stage 32 is release-ready.**
 
 ## 4. Ordered Experiment Results & Negative Findings
 
@@ -87,7 +91,7 @@ Honest caveats:
 
 ## 5. Final Paired & `evaluate.py` Results
 
-### 5.1 Paired Interleaved Timing — `base` (Stage 31) vs `s32_cand_nt` (promoted Stage 32)
+### 5.1 Paired Interleaved Timing — `base` (Stage 31) vs `s32_cand_nt` (experimental Stage 32, held back)
 
 | Shape | RTX 4050 `base -> s32_cand_nt` (ms) | RTX 4050 Sp (Wins) | **`L40S`** `base -> s32_cand_nt` (ms) | **`L40S`** Sp (Wins) |
 |---|---:|---:|---:|---:|
@@ -104,17 +108,19 @@ Honest caveats:
 
 | Run | `conv1d_pre` | `conv1d_dec` | `gdn_pre` | `gdn_dec` | `gated_rms` | `p1` ms | `p8` ms | `d1` ms | `d32` ms | E2E Geomean | `dev` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| Local RTX 4050 `my_submission` (`--share-weights`, [my_submission_final.json](results/stage32/my_submission_final.json)) | 26.27× | 4.24× | 15.17× | 5.02× | 6.69× | 139.75 | 127.38 | 3.94 (b=17.14) | 7.04 | **6.16×** | PASS (22, 1.86e-3) |
+| Local RTX 4050 `s32_cand_nt` (`04dde2d`, `--share-weights`, [my_submission_final.json](results/stage32/my_submission_final.json)) | 26.27× | 4.24× | 15.17× | 5.02× | 6.69× | 139.75 | 127.38 | 3.94 (b=17.14) | 7.04 | **6.16×** | PASS (22, 1.86e-3) |
 | Modal **`L40S`** `s32_cand_nt` (private weights, [l40s_stage32.json](results/stage32/l40s_stage32.json)) | 23.56× | 4.36× | 17.90× | 4.69× | 6.20× | 32.71 | 21.85 | 1.30 (b=15.02) | 2.60 | **7.8525×** | PASS (20, 1.84e-3) |
 | Modal **`L40S`** `base` (Stage 31, private weights) | 23.58× | 4.29× | 17.98× | 4.70× | 5.74× | 32.49 | 21.68 | 1.28 (b=14.93) | 2.68 | 7.9012× | PASS (20, 1.64e-3) |
 
-All 58/58 kernel correctness cases and all 8/8 `test_cap31.py` checks passed on `ada-lab/my_submission/`.
+All 58/58 kernel correctness cases and all 8/8 `test_cap31.py` checks passed on experimental `s32_cand_nt` (`04dde2d`).
 
-## 6. Reproducibility
+## 6. Reproducibility & Recovery
 
+- Retrieve experimental Stage 32 candidate: `git archive 04dde2d:my_submission` or branch `perf/stage32-l40s-experimental`
+- Canonical `my_submission/` matches Stage 31 (`090a69d`): `git diff 090a69d HEAD -- my_submission`
 - Drift ablation: `PYTHONPATH=$PWD ../.venv/bin/python experiments/ablate32.py`
 - 7-group gate: `PYTHONPATH=$PWD ../.venv/bin/python experiments/gate32.py <tag>`
 - Pair A/B timing: `PYTHONPATH=$PWD ../.venv/bin/python experiments/pair_ab32.py <tag_a> <tag_b> [shapes...]`
-- Build promoted candidate: `PYTHONPATH=$PWD ../.venv/bin/python experiments/build32_comb.py s32_cand_nt`
-- Local checkpoint: `PYTHONPATH=$PWD ../.venv/bin/python evaluate.py my_submission --share-weights --out experiments/results/stage32/my_submission_final.json`
+- Build experimental candidate: `PYTHONPATH=$PWD ../.venv/bin/python experiments/build32_comb.py s32_cand_nt`
+- Local checkpoint (was run while `s32_cand_nt` was temporarily in `my_submission/`, commit `04dde2d`): `PYTHONPATH=$PWD ../.venv/bin/python evaluate.py experiments/.build/s32/s32_cand_nt --share-weights --out experiments/results/stage32/my_submission_final.json`
 - Modal L40S sweep (already executed once): `modal run experiments/modal_s32_l40s.py`
