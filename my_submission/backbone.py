@@ -1,16 +1,11 @@
-"""Stage 4B: Quantized Qwen3.5-0.8B Backbone (W8g128 + FP16 SSM state + CUDA Graphs).
+"""Quantized Qwen3.5-0.8B with packed weights and CUDA Graph decode.
 
-Design (calibrated on RTX 4050 sm_89):
-- Single INT8 group-128 weight store (~0.78 GB total, zero mutation of incoming
-  weights, zero clone of 509 MB embed_tokens.weight).
-- GDN scalar gates (in_proj_b, in_proj_a) stay exact BF16 (1.2 MB total) to
-  preserve long-context exponential decay stability.
-- SSM state stored in FP16 (max |S| = 14.17 vs 65,504; all recurrence math in
-  FP32 registers), halving decode_b32 state traffic and VRAM.
-- Prefill: fused norm/SwiGLU/gated-RMSNorm/attn-gate -> INT8 g128 quant +
-  Triton W8A8 g128 INT8 Tensor Core GEMM (zero int32 HBM writes; ~2.2-2.3x over BF16).
-- Decode: custom coalesced W8g128 A16 CUDA GEMV/GEMM (reads INT8 weights once
-  per BM batch rows, zero activation quant) + Split-KV FlashDecoding + CUDA Graph.
+Prefill uses W8A8 body projections. B1 decode uses W6 input projections
+and W6 down projections in the middle layers. The outer four layers on
+each side use W8 down projections to reduce long-decode drift.
+The output head uses W5 at B<=2 with capped BF16 rescoring, W8 otherwise.
+GDN stores FP16 state below batch 32, FP12 checkpoints plus deferred
+updates at batch 32 and above. Incoming weights are never modified.
 """
 import ctypes
 import os
@@ -264,7 +259,7 @@ class Backbone:
         self._init_rope(_DEFAULT_MAX_LEN)
 
         # Pack, apply block-128 Hadamard rotation (H_128), & quantize body weights (non-mutating).
-        # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W6g128 rotated copy serves B<=2.
+        # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W5g64 rotated copy serves B<=2.
         h128 = _make_hadamard_128(self.device)
         self.h128_sign_bf = (h128 * (128.0 ** 0.5)).to(self.dtype).contiguous()  # exact +-1.0 in bf16 (32 KB)
         self.h64_sign_bf = make_h64_sign_bf16(self.device, self.dtype)  # exact +-1.0 in bf16 (8 KB)
@@ -294,7 +289,8 @@ class Backbone:
                 "w_dn_q": w_dn_q,
                 "w_dn_sc": w_dn_sc,
             }
-            L["dn6"] = _rotate_and_quantize_w6_g64_split(weights[p + "mlp.down_proj.weight"], h128)
+            if 4 <= i < len(dims.layer_types) - 4:
+                L["dn6"] = _rotate_and_quantize_w6_g64_split(weights[p + "mlp.down_proj.weight"], h128)
             if t == "linear_attention":
                 q = p + "linear_attn."
                 w_qkvz_bf = torch.cat(
@@ -1027,7 +1023,7 @@ class Backbone:
                 )
                 self._decode_lin(norm_buf, L["w_gu_q"], L["w_gu_sc"], self.mlp_gu, B, 2 * d.intermediate, H, s)
                 _check(_bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s), "swiglu_packed_launch")
-                if B == 1:
+                if B == 1 and "dn6" in L:
                     dl, dh, ds = L["dn6"]
                     _check(_w6b_lib.w6_down_g64_launch(ptr(self.mlp_act), ptr(dl), ptr(dh), ptr(ds), ptr(res_buf), s), "w6_down")
                 else:
