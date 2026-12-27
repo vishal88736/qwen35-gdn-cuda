@@ -52,12 +52,31 @@ for _fn in (
     "attn_decode_gqa_gated_q8_launch",
     "fwht_1024_copy_launch",
     "w6a16_g128_lm_gemv_launch",
+    "w6_qkvz_ba_launch",
     "gdn_mega_win32_b64_launch",
     "gdn_mega_fp16_b1_launch",
     "gdn_win32_flush_all18_launch",
     "inc_pos_win_launch",
 ):
     getattr(_bk_lib, _fn).restype = ctypes.c_int
+
+_rr_lib = load_cuda([os.path.join(_DIR, "rerank25_fast.cu")], name="rerank_fast_k")
+_rr_lib.rerank_fast_launch.restype = ctypes.c_int
+_w5_lib = load_cuda([os.path.join(_DIR, "w5_lm25.cu")], name="w5_lm25_k")
+_w5_lib.w5g64_lm_gemv_launch.restype = ctypes.c_int
+_w5_lib.rerank_hist_cap_launch.restype = ctypes.c_int
+_w4_lib = load_cuda([os.path.join(_DIR, "w4_lm25.cu")], name="w4_lm25_k")
+_w4_lib.w4g64_lm_gemv_launch.restype = ctypes.c_int
+_w6b_lib = load_cuda([os.path.join(_DIR, "w6_b1_lib.cu")], name="w6_b1_k")
+for _fn in ("w6_down_g64_launch", "w6_up_g64_launch", "w6_out_g64_launch"):
+    getattr(_w6b_lib, _fn).restype = ctypes.c_int
+_sf_lib = load_cuda([os.path.join(_DIR, "s0_fp10_win32.cu")], name="s0_fp10_win32_k")
+for _fn in (
+    "pack_s0_fp10_launch", "pack_s0_fp12_launch",
+    "gdn_mega_win32_b64_fp10_launch", "gdn_mega_win32_b64_fp12_launch",
+    "gdn_win32_flush_all18_fp10_launch", "gdn_win32_flush_all18_fp12_launch",
+):
+    getattr(_sf_lib, _fn).restype = ctypes.c_int
 
 _NULL = ctypes.c_void_p(0)
 _DEFAULT_MAX_LEN = 4352  # 4096 prompt + 256 decode steps
@@ -94,6 +113,27 @@ def _refine_scale(wg, limit):
     return best.squeeze(-1)
 
 
+def _refine_scale(wg, limit):
+    peak = wg.abs().amax(-1, keepdim=True).clamp_min_(1e-12)
+    best = peak / limit
+    err = (wg - (wg / best).round() * best).square().sum(-1, keepdim=True)
+    for delta in (-1., -0.5, 0., 0.5, 1., 1.5, 2.):
+        q = (wg / (peak / (limit + delta))).round_().clamp_(-limit, limit)
+        # Optimal real scale for fixed integer codes.
+        fit = (wg * q).sum(-1, keepdim=True) / q.square().sum(-1, keepdim=True).clamp_min_(1.)
+        fit.clamp_min_(1e-12)
+        candidate = (wg - q * fit).square_().sum(-1, keepdim=True)
+        best = torch.where(candidate < err, fit, best)
+        err = torch.minimum(err, candidate)
+    return best.squeeze(-1)
+
+
+def _prefill_row(w,h128):
+    x = (w.float().view(-1,128) @ h128).view_as(w)
+    scale = _refine_scale(x,127)[:,None].contiguous()
+    return (x/scale).round_().clamp_(-127,127).to(torch.int8), scale
+
+
 def _rotate_and_quantize_i8_g128(w: torch.Tensor, h128: torch.Tensor):
     """Blockwise W @ H_128 in fp32 (chunked for low peak VRAM) -> symmetric INT8 g128."""
     N, K = w.shape
@@ -121,15 +161,70 @@ def _rotate_and_quantize_w6_g128_split(w: torch.Tensor, h128: torch.Tensor):
     for i in range(0, N, chunk):
         j = min(i + chunk, N)
         wg = w[i:j].float().view(j - i, K // 128, 128) @ h128
-        s_h = (wg.abs().amax(dim=-1, keepdim=True).clamp(min=1e-12) / 31.0).half()
+        s_h = _refine_scale(wg, 31).unsqueeze(-1).half()
         s_f = s_h.float().clamp(min=1e-30)
-        u = ((wg / s_f).round().clamp(-31.0, 31.0).to(torch.int16) + 31).view(j - i, K).to(torch.uint8)
+        u = ((wg / s_f).round().clamp(-31.0, 32.0).to(torch.int16) + 31).view(j - i, K).to(torch.uint8)
         lo4[i:j] = (u[:, 0::2] & 0x0F) | ((u[:, 1::2] & 0x0F) << 4)
         h = (u >> 4) & 0x03
         hi2[i:j] = h[:, 0::4] | (h[:, 1::4] << 2) | (h[:, 2::4] << 4) | (h[:, 3::4] << 6)
         sc[i:j] = s_h.squeeze(-1)
     return lo4, hi2, sc
 
+
+
+def _rotate_and_quantize_w5_g64_split(w: torch.Tensor, h128: torch.Tensor):
+    N, K = w.shape
+    lo4 = torch.empty((N, K // 2), device=w.device, dtype=torch.uint8)
+    hi1 = torch.empty((N, K // 8), device=w.device, dtype=torch.uint8)
+    sc = torch.empty((N, K // 64), device=w.device, dtype=torch.float16)
+    chunk = 4096
+    for i in range(0, N, chunk):
+        j = min(i + chunk, N)
+        wg = (w[i:j].float().view(j - i, K // 128, 128) @ h128).view(-1, 64)
+        s_h = _refine_scale(wg, 15).half()
+        s_f = s_h.float().clamp_min(1e-30)[:, None]
+        u = ((wg / s_f).round().clamp(-15.0, 16.0).to(torch.int16) + 15).view(j - i, K).to(torch.uint8)
+        lo4[i:j] = (u[:, 0::2] & 0x0F) | ((u[:, 1::2] & 0x0F) << 4)
+        hb = (u >> 4) & 1
+        hv = hb[:, 0::8]
+        for bit in range(1, 8):
+            hv = hv | (hb[:, bit::8] << bit)
+        hi1[i:j] = hv
+        sc[i:j] = s_h.view(j - i, K // 64)
+    return lo4, hi1, sc
+
+def _rotate_and_quantize_w4_g64(w: torch.Tensor, h128: torch.Tensor):
+    N, K = w.shape
+    q4 = torch.empty((N, K // 2), device=w.device, dtype=torch.uint8)
+    sc = torch.empty((N, K // 64), device=w.device, dtype=torch.float16)
+    chunk = 4096
+    for i in range(0, N, chunk):
+        j = min(i + chunk, N)
+        wg = (w[i:j].float().view(j - i, K // 128, 128) @ h128).view(-1, 64)
+        s_h = _refine_scale(wg, 7).half()
+        s_f = s_h.float().clamp_min(1e-30)[:, None]
+        u = ((wg / s_f).round().clamp(-7.0, 8.0).to(torch.int16) + 7).view(j - i, K).to(torch.uint8)
+        q4[i:j] = (u[:, 0::2] & 0x0F) | ((u[:, 1::2] & 0x0F) << 4)
+        sc[i:j] = s_h.view(j - i, K // 64)
+    return q4, sc
+
+def _rotate_and_quantize_w6_g64_split(w: torch.Tensor, h128: torch.Tensor):
+    N, K = w.shape
+    lo = torch.empty((N, K // 2), device=w.device, dtype=torch.uint8)
+    hi = torch.empty((N, K // 4), device=w.device, dtype=torch.uint8)
+    sc = torch.empty((N, K // 64), device=w.device, dtype=torch.float16)
+    chunk = 2048
+    for i in range(0, N, chunk):
+        j = min(i + chunk, N)
+        wg = (w[i:j].float().view(j - i, K // 128, 128) @ h128).view(-1, 64)
+        s_h = _refine_scale(wg, 31).half()
+        s_f = s_h.float().clamp_min(1e-30)[:, None]
+        u = ((wg / s_f).round().clamp(-31.0, 32.0).to(torch.int16) + 31).view(j - i, K).to(torch.uint8)
+        lo[i:j] = (u[:, 0::2] & 0x0F) | ((u[:, 1::2] & 0x0F) << 4)
+        qh = (u >> 4).view(j - i, -1, 4)
+        hi[i:j] = qh[..., 0] | (qh[..., 1] << 2) | (qh[..., 2] << 4) | (qh[..., 3] << 6)
+        sc[i:j] = s_h.view(j - i, K // 64)
+    return lo, hi, sc
 
 def _rotate_bf16(w: torch.Tensor, h128: torch.Tensor) -> torch.Tensor:
     """Blockwise W @ H_128 in fp32 -> bf16 (non-mutating; used for exact BF16 GDN b/a gates)."""
@@ -169,11 +264,11 @@ class Backbone:
         self._init_rope(_DEFAULT_MAX_LEN)
 
         # Pack, apply block-128 Hadamard rotation (H_128), & quantize body weights (non-mutating).
-        # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W6g128 rotated copy serves B<=8.
+        # lm_head (self.embed) stays unrotated for direct exact BF16 reranking; W6g128 rotated copy serves B<=2.
         h128 = _make_hadamard_128(self.device)
         self.h128_sign_bf = (h128 * (128.0 ** 0.5)).to(self.dtype).contiguous()  # exact +-1.0 in bf16 (32 KB)
         self.h64_sign_bf = make_h64_sign_bf16(self.device, self.dtype)  # exact +-1.0 in bf16 (8 KB)
-        self.lm_w6_lo4, self.lm_w6_hi2, self.lm_w6_sc = _rotate_and_quantize_w6_g128_split(embed, h128)
+        self.lm_w5_lo4, self.lm_w5_hi1, self.lm_w5_sc = _rotate_and_quantize_w5_g64_split(embed, h128)
         self.layers = []
         self._gdn_layer_ids = []
         self._attn_layer_ids = []
@@ -199,6 +294,7 @@ class Backbone:
                 "w_dn_q": w_dn_q,
                 "w_dn_sc": w_dn_sc,
             }
+            L["dn6"] = _rotate_and_quantize_w6_g64_split(weights[p + "mlp.down_proj.weight"], h128)
             if t == "linear_attention":
                 q = p + "linear_attn."
                 w_qkvz_bf = torch.cat(
@@ -206,6 +302,7 @@ class Backbone:
                     dim=0,
                 )
                 w_qkvz_q, w_qkvz_sc = _rotate_and_quantize_i8_g128(w_qkvz_bf, h128)
+                L["proj6"] = _rotate_and_quantize_w6_g128_split(w_qkvz_bf, h128)
                 del w_qkvz_bf
                 w_ba_bf = _rotate_bf16(
                     torch.cat([weights[q + "in_proj_b.weight"], weights[q + "in_proj_a.weight"]], dim=0),
@@ -234,6 +331,7 @@ class Backbone:
                     dim=0,
                 )
                 w_qkv_q, w_qkv_sc = _rotate_and_quantize_i8_g128(w_qkv_bf, h128)
+                L["proj6"] = _rotate_and_quantize_w6_g128_split(w_qkv_bf, h128)
                 del w_qkv_bf
                 w_o_q, w_o_sc = _rotate_and_quantize_i8_g128(weights[q + "o_proj.weight"], h128)
                 slot = len(self._attn_layer_ids)
@@ -267,6 +365,9 @@ class Backbone:
         self.conv_states = None
         self.ssm_states = None
         self._win_s0_all = None
+        self._s0_hi_all = None
+        self._s0_lo_all = None
+        self._s0_eb_all = None
         self._win_k_all = None
         self._win_u_all = None
         self._win_g_all = None
@@ -278,6 +379,8 @@ class Backbone:
         self.decode_ids_buf = None
         self.decode_logits_buf = None
         self.lm_chunk_max = None
+        self.lm_hist = None
+        self.lm_gcnt = None
         self.lm_chunk_cnt = None
         self.lm_cands = None
         self.lm_x_rot = None
@@ -320,6 +423,9 @@ class Backbone:
         self.conv_states = None
         self.ssm_states = None
         self._win_s0_all = None
+        self._s0_hi_all = None
+        self._s0_lo_all = None
+        self._s0_eb_all = None
         self._win_k_all = None
         self._win_u_all = None
         self._win_g_all = None
@@ -331,6 +437,8 @@ class Backbone:
         self.decode_ids_buf = None
         self.decode_logits_buf = None
         self.lm_chunk_max = None
+        self.lm_hist = None
+        self.lm_gcnt = None
         self.lm_chunk_cnt = None
         self.lm_cands = None
         self.lm_x_rot = None
@@ -376,17 +484,23 @@ class Backbone:
         # Defer state writes for 32 steps at B>=32. Keep BF16 activations below B=64.
         # keep contiguous [n_gdn, ...] allocations so one batched launch flushes all 18 layers.
         if B >= 32:
-            self._win_s0_all = torch.empty((n_gdn, B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16)
+            self._win_s0_all = None
+            self._s0_hi_all = torch.empty((n_gdn, B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.uint8)
+            self._s0_lo_all = torch.empty((n_gdn, B, d.lin_heads, d.lin_dk, 64), device=dev, dtype=torch.uint8)
+            self._s0_eb_all = torch.empty((n_gdn, B, d.lin_heads), device=dev, dtype=torch.uint8)
             self._win_k_all = torch.empty((n_gdn, B, d.lin_heads, 32, d.lin_dk), device=dev, dtype=torch.float16)
             self._win_u_all = torch.empty((n_gdn, B, d.lin_heads, 32, d.lin_dv), device=dev, dtype=torch.float16)
             self._win_g_all = torch.empty((n_gdn, B, d.lin_heads, 32), device=dev, dtype=torch.float32)
-            self.ssm_states = [self._win_s0_all[g] for g in range(n_gdn)]
+            self.ssm_states = None
             self.win_k = [self._win_k_all[g] for g in range(n_gdn)]
             self.win_u = [self._win_u_all[g] for g in range(n_gdn)]
             self.win_g = [self._win_g_all[g] for g in range(n_gdn)]
             self.win_pos = torch.empty((1,), device=dev, dtype=torch.int32)
         else:
             self._win_s0_all = None
+            self._s0_hi_all = None
+            self._s0_lo_all = None
+            self._s0_eb_all = None
             self._win_k_all = None
             self._win_u_all = None
             self._win_g_all = None
@@ -400,6 +514,8 @@ class Backbone:
         self.decode_ids_buf = torch.empty((B,), device=dev, dtype=torch.int64)
         self.decode_logits_buf = torch.empty((B, d.vocab), device=dev, dtype=dt)
         self.lm_chunk_max = torch.empty((B, 32), device=dev, dtype=torch.float32)
+        self.lm_hist = torch.empty((B, 256), device=dev, dtype=torch.int32) if B <= 2 else None
+        self.lm_gcnt = torch.empty((B,), device=dev, dtype=torch.int32) if B <= 2 else None
         self.lm_chunk_cnt = torch.empty((B, 32), device=dev, dtype=torch.int32) if B >= 8 else None
         self.lm_cands = torch.empty((B, 32 * 32), device=dev, dtype=torch.int64) if B >= 8 else None
         self.lm_x_rot = torch.empty((B, d.hidden), device=dev, dtype=dt)
@@ -461,6 +577,7 @@ class Backbone:
         mlp_act_sc = act_sc_flat.view(N, d.intermediate // 128)
 
         qkv_c = torch.empty((B, T, C), device=dev, dtype=dt)
+        s0_tmp = torch.empty((B, d.lin_heads, d.lin_dk, d.lin_dv), device=dev, dtype=torch.float16) if self._s0_hi_all is not None else None
         ba_buf = torch.empty((N, 2 * d.lin_heads), device=dev, dtype=dt)
         b_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
         a_buf = torch.empty((B, T, d.lin_heads), device=dev, dtype=dt)
@@ -512,16 +629,17 @@ class Backbone:
                     ),
                     "extract_ba_prefill_launch",
                 )
+                s_dst = s0_tmp if s0_tmp is not None else self.ssm_states[slot][b0:b1]
                 if should_use_fused_gdn_q8(B, T, dev):
                     gdn_prefill_fused_gated_q8(
                         qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"],
                         gdn_packed, L["norm_w"], self.h64_sign_bf,
-                        y_gdn_q, y_gdn_sc, self.ssm_states[slot][b0:b1],
+                        y_gdn_q, y_gdn_sc, s_dst,
                         _GDN_Z_OFF, eps,
                     )
                 else:
                     o_gdn, _ = gdn_prefill_fast(
-                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=self.ssm_states[slot][b0:b1]
+                        qkv_c, a_buf, b_buf, L["A_log"], L["dt_bias"], S_out=s_dst
                     )
                     _check(
                         _bk_lib.gated_rmsnorm_strided_q8_g128_launch(
@@ -530,6 +648,15 @@ class Backbone:
                             ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
                         ),
                         "gated_rmsnorm_strided_q8_g128_launch",
+                    )
+                if s0_tmp is not None:
+                    _check(
+                        _sf_lib.pack_s0_fp12_launch(
+                            ptr(s0_tmp), ptr(self._s0_hi_all[slot][b0:b1]),
+                            ptr(self._s0_lo_all[slot][b0:b1]), ptr(self._s0_eb_all[slot][b0:b1]),
+                            ctypes.c_int(B * d.lin_heads), s,
+                        ),
+                        "pack_s0_fp12_launch",
                     )
                 w8a8_g128_gemm(y_gdn_q, y_gdn_sc, L["w_out_q"], L["w_out_sc_prefill"], h, add_res=True)
             else:
@@ -650,27 +777,36 @@ class Backbone:
         logits = torch.empty((B, d.vocab), device=dev, dtype=dt)
         if B >= 64:
             w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, logits)
-            lm_margin = 1.0
+            lm_margin = 3.5
         elif B <= 2:
             _check(_bk_lib.fwht_1024_copy_launch(ptr(norm_last), ptr(self.lm_x_rot), ctypes.c_int(B), s), "fwht_1024_copy_launch")
             _check(
-                _bk_lib.w6a16_g128_lm_gemv_launch(
-                    ptr(self.lm_x_rot), ptr(self.lm_w6_lo4), ptr(self.lm_w6_hi2), ptr(self.lm_w6_sc),
+                _w5_lib.w5g64_lm_gemv_launch(
+                    ptr(self.lm_x_rot), ptr(self.lm_w5_lo4), ptr(self.lm_w5_hi1), ptr(self.lm_w5_sc),
                     ptr(logits), ctypes.c_int(B), ctypes.c_int(d.vocab), s,
                 ),
-                "w6a16_g128_lm_gemv_launch",
+                "w5g64_lm_gemv_launch",
             )
-            lm_margin = 2.5
+            lm_margin = 12.0
         else:
             self._decode_lin(norm_last, self.lm_q, self.lm_sc, logits, B, d.vocab, d.hidden, s)
-            lm_margin = 1.0
-        if B >= 8:
+            lm_margin = 3.5
+        if B <= 2 and (d.vocab & 7) == 0:
             _check(
-                _bk_lib.lm_rerank_bf16_1pass_launch(
-                    ptr(norm_last), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.lm_chunk_cnt),
-                    ptr(self.lm_cands), ptr(logits), ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
+                _w5_lib.rerank_hist_cap_launch(
+                    ptr(norm_last), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.lm_hist),
+                    ptr(self.lm_gcnt), ptr(logits), ctypes.c_int(B), ctypes.c_int(d.vocab),
+                    ctypes.c_float(lm_margin), ctypes.c_int(512), s,
                 ),
-                "lm_rerank_bf16_1pass_launch",
+                "rerank_hist_cap_launch",
+            )
+        elif (d.vocab & 7) == 0:
+            _check(
+                _rr_lib.rerank_fast_launch(
+                    ptr(norm_last), ptr(self.embed), ptr(self.lm_chunk_max), ptr(logits),
+                    ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
+                ),
+                "rerank_fast_launch",
             )
         else:
             _check(
@@ -745,6 +881,15 @@ class Backbone:
                 if use_w8a8:
                     w8a8_g128_gemm(nq, nsc, L["w_qkvz_q"], L["w_qkvz_sc"], self.gdn_packed)
                     torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
+                elif B == 1:
+                    lo, hi, sc = L["proj6"]
+                    _check(
+                        _bk_lib.w6_qkvz_ba_launch(
+                            ptr(norm_buf), ptr(lo), ptr(hi), ptr(sc), ptr(L["w_ba"]),
+                            ptr(self.gdn_packed), ptr(self.ba_buf), s,
+                        ),
+                        "w6_qkvz_ba_launch",
+                    )
                 elif B <= 4:
                     _check(
                         _bk_lib.w8g128_qkvz_ba_a16_launch(
@@ -758,16 +903,17 @@ class Backbone:
                     torch.mm(norm_buf, L["w_ba_t"], out=self.ba_buf)
                 if self.win_k is not None:
                     _check(
-                        _bk_lib.gdn_mega_win32_b64_launch(
+                        _sf_lib.gdn_mega_win32_b64_fp12_launch(
                             ptr(self.gdn_packed), ptr(self.conv_states[slot]), ptr(L["conv_w"]),
                             ptr(self.ba_buf), ptr(L["A_log"]), ptr(L["dt_bias"]), ptr(L["norm_w"]),
-                            ptr(self.ssm_states[slot]), ptr(self.win_k[slot]), ptr(self.win_u[slot]),
+                            ptr(self._s0_hi_all[slot]), ptr(self._s0_lo_all[slot]), ptr(self._s0_eb_all[slot]),
+                            ptr(self.win_k[slot]), ptr(self.win_u[slot]),
                             ptr(self.win_g[slot]), ptr(self.win_pos),
                             ptr(yq) if use_w8a8 else ptr(self.gdn_y), ptr(ysc) if use_w8a8 else _NULL,
                             ctypes.c_int(B), ctypes.c_int(_GDN_QKVZ_STRIDE),
                             ctypes.c_int(_GDN_Z_OFF), ctypes.c_float(eps), s,
                         ),
-                        "gdn_mega_win32_b64_launch",
+                        "gdn_mega_win32_b64_fp12_launch",
                     )
                     if use_w8a8:
                         w8a8_g128_gemm(yq, ysc, L["w_out_q"], L["w_out_sc"], res_buf)
@@ -824,6 +970,15 @@ class Backbone:
                 slot = L["slot"]
                 if use_w8a8:
                     w8a8_g128_gemm(nq, nsc, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed)
+                elif B == 1:
+                    lo, hi, sc = L["proj6"]
+                    _check(
+                        _bk_lib.w6a16_g128_lm_gemv_launch(
+                            ptr(norm_buf), ptr(lo), ptr(hi), ptr(sc), ptr(self.attn_packed),
+                            ctypes.c_int(B), ctypes.c_int(_ATTN_QKV_STRIDE), s,
+                        ),
+                        "w6a16_g128_lm_gemv_launch",
+                    )
                 else:
                     self._decode_lin(norm_buf, L["w_qkv_q"], L["w_qkv_sc"], self.attn_packed, B, _ATTN_QKV_STRIDE, H, s)
                 _check(
@@ -871,11 +1026,12 @@ class Backbone:
                     "add_rmsnorm_1024_launch",
                 )
                 self._decode_lin(norm_buf, L["w_gu_q"], L["w_gu_sc"], self.mlp_gu, B, 2 * d.intermediate, H, s)
-                _check(
-                    _bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s),
-                    "swiglu_packed_launch",
-                )
-                self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
+                _check(_bk_lib.swiglu_packed_launch(ptr(self.mlp_gu), ptr(self.mlp_act), ctypes.c_int64(B), s), "swiglu_packed_launch")
+                if B == 1:
+                    dl, dh, ds = L["dn6"]
+                    _check(_w6b_lib.w6_down_g64_launch(ptr(self.mlp_act), ptr(dl), ptr(dh), ptr(ds), ptr(res_buf), s), "w6_down")
+                else:
+                    self._decode_lin(self.mlp_act, L["w_dn_q"], L["w_dn_sc"], res_buf, B, H, d.intermediate, s)
 
             next_norm = self.layers[i + 1]["in_norm_p1"] if (i + 1 < n_layers) else self.final_norm_p1
             rot_next = 1 if (i + 1 < n_layers) else 0
@@ -900,27 +1056,36 @@ class Backbone:
 
         if B >= 64:
             w8a8_g128_gemm(self.lm_act_q, self.lm_act_sc, self.lm_q, self.lm_sc, self.decode_logits_buf)
-            lm_margin = 1.0
+            lm_margin = 3.5
         elif B <= 2:
             _check(_bk_lib.fwht_1024_copy_launch(ptr(norm_buf), ptr(self.lm_x_rot), ctypes.c_int(B), s), "fwht_1024_copy_launch")
             _check(
-                _bk_lib.w6a16_g128_lm_gemv_launch(
-                    ptr(self.lm_x_rot), ptr(self.lm_w6_lo4), ptr(self.lm_w6_hi2), ptr(self.lm_w6_sc),
+                _w5_lib.w5g64_lm_gemv_launch(
+                    ptr(self.lm_x_rot), ptr(self.lm_w5_lo4), ptr(self.lm_w5_hi1), ptr(self.lm_w5_sc),
                     ptr(self.decode_logits_buf), ctypes.c_int(B), ctypes.c_int(d.vocab), s,
                 ),
-                "w6a16_g128_lm_gemv_launch",
+                "w5g64_lm_gemv_launch",
             )
-            lm_margin = 2.5
+            lm_margin = 12.0
         else:
             self._decode_lin(norm_buf, self.lm_q, self.lm_sc, self.decode_logits_buf, B, d.vocab, H, s)
-            lm_margin = 1.0
-        if B >= 8:
+            lm_margin = 3.5
+        if B <= 2 and (d.vocab & 7) == 0:
             _check(
-                _bk_lib.lm_rerank_bf16_1pass_launch(
-                    ptr(norm_buf), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.lm_chunk_cnt),
-                    ptr(self.lm_cands), ptr(self.decode_logits_buf), ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
+                _w5_lib.rerank_hist_cap_launch(
+                    ptr(norm_buf), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.lm_hist),
+                    ptr(self.lm_gcnt), ptr(self.decode_logits_buf), ctypes.c_int(B), ctypes.c_int(d.vocab),
+                    ctypes.c_float(lm_margin), ctypes.c_int(512), s,
                 ),
-                "lm_rerank_bf16_1pass_launch",
+                "rerank_hist_cap_launch",
+            )
+        elif (d.vocab & 7) == 0:
+            _check(
+                _rr_lib.rerank_fast_launch(
+                    ptr(norm_buf), ptr(self.embed), ptr(self.lm_chunk_max), ptr(self.decode_logits_buf),
+                    ctypes.c_int(B), ctypes.c_int(d.vocab), ctypes.c_float(lm_margin), s,
+                ),
+                "rerank_fast_launch",
             )
         else:
             _check(
@@ -932,11 +1097,12 @@ class Backbone:
             )
         if self.win_pos is not None:
             _check(
-                _bk_lib.gdn_win32_flush_all18_launch(
-                    ptr(self._win_s0_all), ptr(self._win_k_all), ptr(self._win_u_all), ptr(self._win_g_all),
+                _sf_lib.gdn_win32_flush_all18_fp12_launch(
+                    ptr(self._s0_hi_all), ptr(self._s0_lo_all), ptr(self._s0_eb_all),
+                    ptr(self._win_k_all), ptr(self._win_u_all), ptr(self._win_g_all),
                     ptr(self.win_pos), ctypes.c_int(B), ctypes.c_int(len(self._gdn_layer_ids)), s,
                 ),
-                "gdn_win32_flush_all18_launch",
+                "gdn_win32_flush_all18_fp12_launch",
             )
             _check(_bk_lib.inc_pos_win_launch(ptr(self.pos_buf), ptr(self.win_pos), s), "inc_pos_win_launch")
         else:
