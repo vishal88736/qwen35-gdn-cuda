@@ -257,7 +257,7 @@ __global__ void rh_s2_rescore_kernel(
     const int lane = tid & 31;
 
     __shared__ float s_thr;
-    __shared__ float s_straddle_hi;
+    __shared__ int s_cutoff;
     __shared__ int s_budget;
     __shared__ int s_skip;
     __shared__ alignas(16) __nv_bfloat16 sx[1024];
@@ -276,7 +276,7 @@ __global__ void rh_s2_rescore_kernel(
     // All threads compute exact histogram prefix sum in warp 0 (256 bins = 8 iters of 32)
     if (warp_id == 0) {
         int running = 0;
-        int cutoff_bin = RH_BINS - 1;
+        int cutoff_bin = RH_BINS;
         bool found = false;
         #pragma unroll
         for (int grp = 0; grp < 8; ++grp) {
@@ -294,20 +294,16 @@ __global__ void rh_s2_rescore_kernel(
                 const int first_lane = __ffs(over) - 1;
                 cutoff_bin = grp * 32 + first_lane;
                 const int prev_tot = (first_lane > 0) ? __shfl_sync(0xffffffffu, tot, first_lane - 1) : running;
-                s_budget = max(0, max_k - prev_tot);
+                if (lane == 0) s_budget = max(0, max_k - prev_tot);
                 found = true;
             }
             running += __shfl_sync(0xffffffffu, ps, 31);
         }
         if (lane == 0) {
             const float gmax = s_thr;
-            const float bin_w = fmaxf(margin, 1e-3f) / float(RH_BINS - 1);
-            const float thr_full = found ? (gmax - float(cutoff_bin) * bin_w) : (gmax - margin);
-            const float thr_incl = found ? (gmax - float(cutoff_bin + 1) * bin_w) : (gmax - margin);
-            s_straddle_hi = thr_full;
-            s_thr = thr_incl;
-            if (!found) s_budget = max_k;
-            s_skip = (chunk_max[b * RH_CHUNKS + c] < thr_incl) ? 1 : 0;
+            s_cutoff = cutoff_bin;
+            if (!found) s_budget = 0;
+            s_skip = (gmax - chunk_max[b * RH_CHUNKS + c] > margin);
         }
     }
     __syncthreads();
@@ -319,8 +315,9 @@ __global__ void rh_s2_rescore_kernel(
     }
     __syncthreads();
 
-    const float thr_full = s_straddle_hi;
-    const float thr_incl = s_thr;
+    // Use the exact same bins as pass 1b. A threshold comparison at the
+    // upper edge admits an entire tied bin before consulting the budget.
+    const float inv_bin = float(RH_BINS - 1) / fmaxf(margin, 1e-3f);
     const int budget = s_budget;
     __nv_bfloat16* row = logits + (int64_t)b * V;
     const int n_vec = V >> 3;
@@ -335,22 +332,15 @@ __global__ void rh_s2_rescore_kernel(
         #pragma unroll
         for (int j = 0; j < 4; ++j) {
             const float2 f = __bfloat1622float2(vp[j]);
-            if (f.x >= thr_full) {
-                const int slot = atomicAdd(&s_cnt, 1);
-                if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j;
-            } else if (f.x >= thr_incl) {
-                if (atomicAdd(&g_cnt[b], 1) < budget) {
+            #pragma unroll
+            for (int k = 0; k < 2; ++k) {
+                const float diff = s_thr - (k ? f.y : f.x);
+                if (diff > margin) continue;
+                const int bin = min(RH_BINS - 1, max(0, int(diff * inv_bin)));
+                if (bin < s_cutoff || (bin == s_cutoff && budget > 0 &&
+                                      atomicAdd(&g_cnt[b], 1) < budget)) {
                     const int slot = atomicAdd(&s_cnt, 1);
-                    if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j;
-                }
-            }
-            if (f.y >= thr_full) {
-                const int slot = atomicAdd(&s_cnt, 1);
-                if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j + 1;
-            } else if (f.y >= thr_incl) {
-                if (atomicAdd(&g_cnt[b], 1) < budget) {
-                    const int slot = atomicAdd(&s_cnt, 1);
-                    if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j + 1;
+                    if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j + k;
                 }
             }
         }
@@ -363,38 +353,7 @@ __global__ void rh_s2_rescore_kernel(
         const float dot = dot_1024_warp(embed + (int64_t)col * 1024, sx, lane);
         if (lane == 0) row[col] = __float2bfloat16_rn(dot);
     }
-    if (bc > RH_MAX_LOCAL) {
-        for (int vi_base = v0; vi_base < v1; vi_base += 64) {
-            __syncthreads();
-            if (tid == 0) s_cnt = 0;
-            __syncthreads();
-            const int vi = vi_base + tid;
-            if (tid < 64 && vi < v1) {
-                const int base_col = vi << 3;
-                const bf16x8 v = *reinterpret_cast<const bf16x8*>(row + base_col);
-                const auto* vp = reinterpret_cast<const __nv_bfloat162*>(v.v);
-                #pragma unroll
-                for (int j = 0; j < 4; ++j) {
-                    const float2 f = __bfloat1622float2(vp[j]);
-                    if (f.x >= thr_full) {
-                        const int slot = atomicAdd(&s_cnt, 1);
-                        if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j;
-                    }
-                    if (f.y >= thr_full) {
-                        const int slot = atomicAdd(&s_cnt, 1);
-                        if (slot < RH_MAX_LOCAL) s_cands[slot] = base_col + 2 * j + 1;
-                    }
-                }
-            }
-            __syncthreads();
-            const int b2 = min(s_cnt, RH_MAX_LOCAL);
-            for (int ci = warp_id; ci < b2; ci += 8) {
-                const int col = s_cands[ci];
-                const float dot = dot_1024_warp(embed + (int64_t)col * 1024, sx, lane);
-                if (lane == 0) row[col] = __float2bfloat16_rn(dot);
-            }
-        }
-    }
+
 }
 
 } // namespace
@@ -421,7 +380,7 @@ extern "C" int rerank_hist_cap_launch(
     const void* x, const void* embed, void* chunk_max, void* hist, void* g_cnt, void* logits,
     int B, int V, float margin, int max_k, void* stream
 ) {
-    if (B <= 0 || V <= 0 || (V & 7) != 0) return 1;
+    if (B <= 0 || V <= 0 || (V & 7) != 0 || max_k < 0 || max_k > RH_MAX_LOCAL) return 1;
     cudaStream_t s = static_cast<cudaStream_t>(stream);
     dim3 grid(static_cast<unsigned int>(B), RH_CHUNKS);
     rh_s1_max_kernel<<<grid, 256, 0, s>>>(
