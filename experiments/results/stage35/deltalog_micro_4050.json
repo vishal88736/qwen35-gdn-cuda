@@ -1,0 +1,328 @@
+{
+  "paper_credit": "Lin, Sun, and Sun (2026), arXiv:2608.15533 (DeltaLog) \u2014 deferred state merge scheduling experiment only; no code copied; Win32 deferred buffer already exists in Stage 34.",
+  "env": {
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "sms": 20,
+    "vram_mb": 5821.8,
+    "l2_mb": 24.0,
+    "cc": "8.9",
+    "torch": "2.16.0+cu132",
+    "cuda": "13.2"
+  },
+  "codegen": {
+    "source_diff": [
+      "--- s0_fp10_win32_g512.cu",
+      "+++ s0_fp10_win32_g256.cu",
+      "@@ -656,5 +656,5 @@",
+      "     const int total_bh = n_gdn * B * 16;",
+      "     if (total_bh <= 0) return 0;",
+      "-    const int grid = (total_bh < 512) ? total_bh : 512;",
+      "+    const int grid = (total_bh < 256) ? total_bh : 256;",
+      "     gdn_win32_flush_all18_fpn_mma_kernel<10><<<static_cast<unsigned int>(grid), 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(",
+      "         reinterpret_cast<uint8_t*>(s0_hi), reinterpret_cast<uint8_t*>(s0_lo), reinterpret_cast<uint8_t*>(s0_eb),",
+      "@@ -670,5 +670,5 @@",
+      "     const int total_bh = n_gdn * B * 16;",
+      "     if (total_bh <= 0) return 0;",
+      "-    const int grid = (total_bh < 512) ? total_bh : 512;",
+      "+    const int grid = (total_bh < 256) ? total_bh : 256;",
+      "     gdn_win32_flush_all18_fpn_mma_kernel<12><<<static_cast<unsigned int>(grid), 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(",
+      "         reinterpret_cast<uint8_t*>(s0_hi), reinterpret_cast<uint8_t*>(s0_lo), reinterpret_cast<uint8_t*>(s0_eb),"
+    ],
+    "cu_sha256": {
+      "g256": "0603786e4fbaa93ee2003142ba991702b258cc7cd8fa5b4a89c0b8e25d21970c",
+      "g512": "6005f566799936f6b43b8d83170ec471c39a3e8746841d446f99d64f1a4be5a0"
+    },
+    "nvcc_sm89": {
+      "g256": {
+        "obj_sha256": "32062749f87718769da5411477bf7d2304587b8d8510ef5601fb83c29ceb2159",
+        "ptx_sha256": "80612738022afaec8f721a41346b445b6b85ab81acc9902958e1526b59fb14ed",
+        "ptxas_stderr": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 48 registers, used 1 barriers, 28800 bytes smem, 412 bytes cmem[0]\nptxas info    : Compile time = 20.750 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi10EEEvPhS1_S1_PK6__halfS4_PKfPKii' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi10EEEvPhS1_S1_PK6__halfS4_PKfPKii\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 42 registers, used 1 barriers, 28800 bytes smem, 412 bytes cmem[0]\nptxas info    : Compile time = 27.181 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi12EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi12EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 71 registers, used 1 barriers, 10428 bytes smem, 492 bytes cmem[0]\nptxas info    : Compile time = 115.429 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi10EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi10EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 72 registers, used 1 barriers, 10428 bytes smem, 492 bytes cmem[0]\nptxas info    : Compile time = 139.720 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi12EEEvPK6__halfPhS4_S4_' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi12EEEvPK6__halfPhS4_S4_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 0 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 31.881 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi10EEEvPK6__halfPhS4_S4_' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi10EEEvPK6__halfPhS4_S4_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 16 bytes smem, 384 bytes cmem[0]\nptxas info    : Compile time = 72.004 ms"
+      },
+      "g512": {
+        "obj_sha256": "9a9e4672f3fbbb878d9d8c3b7bebd9e3e04a0eae75c2a5e3fd40d93c922d7fe6",
+        "ptx_sha256": "1461a0f0eb2846d07c9a27087dc9e6514df7625ff4c4179b5858b01a2b6f7cdd",
+        "ptxas_stderr": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 48 registers, used 1 barriers, 28800 bytes smem, 412 bytes cmem[0]\nptxas info    : Compile time = 21.297 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi10EEEvPhS1_S1_PK6__halfS4_PKfPKii' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi10EEEvPhS1_S1_PK6__halfS4_PKfPKii\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 42 registers, used 1 barriers, 28800 bytes smem, 412 bytes cmem[0]\nptxas info    : Compile time = 25.581 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi12EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi12EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 71 registers, used 1 barriers, 10428 bytes smem, 492 bytes cmem[0]\nptxas info    : Compile time = 100.860 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi10EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c29gdn_mega_win32_b64_fpn_kernelILi10EEEvPK13__nv_bfloat16PS1_S3_S3_PKfS6_S6_PKhS8_S8_P6__halfSA_PfPKiPaSB_iif\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 72 registers, used 1 barriers, 10428 bytes smem, 492 bytes cmem[0]\nptxas info    : Compile time = 121.453 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi12EEEvPK6__halfPhS4_S4_' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi12EEEvPK6__halfPhS4_S4_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 0 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 27.943 ms\nptxas info    : Compiling entry function '_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi10EEEvPK6__halfPhS4_S4_' for 'sm_89'\nptxas info    : Function properties for _ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c28pack_s0_fpn_from_fp16_kernelILi10EEEvPK6__halfPhS4_S4_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 16 bytes smem, 384 bytes cmem[0]\nptxas info    : Compile time = 66.337 ms"
+      }
+    },
+    "obj_differs": true,
+    "ptx_body_identical_ignoring_filename": true,
+    "ptx_uses_nctaid_x": true,
+    "ptx_identical_raw": false,
+    "loaded_so": {
+      "g256_path": "/home/vishal/D DRIVE/IICPC/ada-lab/experiments/.build/s35/deltalog_micro/.build/s35_dl_g256_0ad140a451af.so",
+      "g256_sha256": "26576ab4fe7784ef480eda83ecd6b314bea696babc2a1535932a8e2019eca187",
+      "g512_path": "/home/vishal/D DRIVE/IICPC/ada-lab/experiments/.build/s35/deltalog_micro/.build/s35_dl_g512_012782589a2c.so",
+      "g512_sha256": "9827b7676b6ef9167cc9c34d302eb67193a36aa1163ca9c2c48cafae63de90f3",
+      "so_differs": true
+    },
+    "so_launcher_diff": [
+      "--- g512.so:gdn_win32_flush_all18_fp12_launch",
+      "+++ g256.so:gdn_win32_flush_all18_fp12_launch",
+      "@@ -1,4 +1,4 @@",
+      "-/home/vishal/D DRIVE/IICPC/ada-lab/experiments/.build/s35/deltalog_micro/.build/s35_dl_g512_012782589a2c.so:     file format elf64-x86-64",
+      "+/home/vishal/D DRIVE/IICPC/ada-lab/experiments/.build/s35/deltalog_micro/.build/s35_dl_g256_0ad140a451af.so:     file format elf64-x86-64",
+      " ",
+      " ",
+      " Disassembly of section .init:",
+      "@@ -35,7 +35,7 @@",
+      "     a7c2:\t00 ",
+      "     a7c3:\t48 89 fb             \tmov    %rdi,%rbx",
+      "     a7c6:\t48 89 44 24 68       \tmov    %rax,0x68(%rsp)",
+      "-    a7cb:\tb8 00 02 00 00       \tmov    $0x200,%eax",
+      "+    a7cb:\tb8 00 01 00 00       \tmov    $0x100,%eax",
+      "     a7d0:\t41 39 c2             \tcmp    %eax,%r10d",
+      "     a7d3:\t4c 89 b4 24 18 01 00 \tmov    %r14,0x118(%rsp)",
+      "     a7da:\t00 ",
+      "@@ -140,10 +140,10 @@",
+      "     a98b:\t4c 89 5c 24 50       \tmov    %r11,0x50(%rsp)",
+      "     a990:\t0f 29 84 24 d0 00 00 \tmovaps %xmm0,0xd0(%rsp)",
+      "     a997:\t00 ",
+      "-    a998:\t0f b6 05 e9 7b 10 00 \tmovzbl 0x107be9(%rip),%eax        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "+    a998:\t0f b6 05 e9 7b 10 00 \tmovzbl 0x107be9(%rip),%eax        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "     a99f:\t84 c0                \ttest   %al,%al",
+      "     a9a1:\t75 14                \tjne    a9b7 <gdn_win32_flush_all18_fp12_launch+0x257>",
+      "-    a9a3:\t48 8d 3d de 7b 10 00 \tlea    0x107bde(%rip),%rdi        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "+    a9a3:\t48 8d 3d de 7b 10 00 \tlea    0x107bde(%rip),%rdi        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "     a9aa:\te8 61 df ff ff       \tcall   8910 <__cxa_guard_acquire@plt>",
+      "     a9af:\t85 c0                \ttest   %eax,%eax",
+      "     a9b1:\t0f 85 99 00 00 00    \tjne    aa50 <gdn_win32_flush_all18_fp12_launch+0x2f0>",
+      "@@ -165,7 +165,7 @@",
+      "     aa00:\t85 c0                \ttest   %eax,%eax",
+      "     aa02:\t0f 85 64 fe ff ff    \tjne    a86c <gdn_win32_flush_all18_fp12_launch+0x10c>",
+      "     aa08:\tff 74 24 60          \tpush   0x60(%rsp)",
+      "-    aa0c:\t48 8b 3d 85 7b 10 00 \tmov    0x107b85(%rip),%rdi        # 112598 <_ZZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE8__handle>",
+      "+    aa0c:\t48 8b 3d 85 7b 10 00 \tmov    0x107b85(%rip),%rdi        # 112598 <_ZZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE8__handle>",
+      "     aa13:\tff 74 24 60          \tpush   0x60(%rsp)",
+      "     aa17:\t48 8b 8c 24 98 00 00 \tmov    0x98(%rsp),%rcx",
+      "     aa1e:\t00 ",
+      "@@ -181,12 +181,12 @@",
+      "     aa44:\t5a                   \tpop    %rdx",
+      "     aa45:\te9 22 fe ff ff       \tjmp    a86c <gdn_win32_flush_all18_fp12_launch+0x10c>",
+      "     aa4a:\t66 0f 1f 44 00 00    \tnopw   0x0(%rax,%rax,1)",
+      "-    aa50:\t48 8d 35 d9 ec ff ff \tlea    -0x1327(%rip),%rsi        # 9730 <_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143cL36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii>",
+      "-    aa57:\t48 8d 3d 3a 7b 10 00 \tlea    0x107b3a(%rip),%rdi        # 112598 <_ZZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE8__handle>",
+      "+    aa50:\t48 8d 35 d9 ec ff ff \tlea    -0x1327(%rip),%rsi        # 9730 <_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143cL36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii>",
+      "+    aa57:\t48 8d 3d 3a 7b 10 00 \tlea    0x107b3a(%rip),%rdi        # 112598 <_ZZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE8__handle>",
+      "     aa5e:\te8 6d 64 01 00       \tcall   20ed0 <__cudaGetKernel>",
+      "     aa63:\t85 c0                \ttest   %eax,%eax",
+      "-    aa65:\t48 8d 3d 1c 7b 10 00 \tlea    0x107b1c(%rip),%rdi        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "-    aa6c:\t0f 94 05 1d 7b 10 00 \tsete   0x107b1d(%rip)        # 112590 <_ZZL147__device_stub__ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "+    aa65:\t48 8d 3d 1c 7b 10 00 \tlea    0x107b1c(%rip),%rdi        # 112588 <_ZGVZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "+    aa6c:\t0f 94 05 1d 7b 10 00 \tsete   0x107b1d(%rip)        # 112590 <_ZZL147__device_stub__ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143c36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKiiPhS_S_PK6__halfS2_PKfPKiiE5__tmp>",
+      "     aa73:\te8 78 d8 ff ff       \tcall   82f0 <__cxa_guard_release@plt>",
+      "     aa78:\te9 3a ff ff ff       \tjmp    a9b7 <gdn_win32_flush_all18_fp12_launch+0x257>",
+      "     aa7d:\t48 89 9c 24 f8 00 00 \tmov    %rbx,0xf8(%rsp)"
+    ],
+    "so_launcher_has_0x100_in_g256": true,
+    "so_launcher_has_0x200_in_g512": true,
+    "obj_launcher_g256": "experiments/.build/s35/deltalog_micro/g256.o:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n0000000000001890 <gdn_win32_flush_all18_fp12_launch>:\n    1890:\t48 81 ec 28 01 00 00 \tsub    $0x128,%rsp\n    1897:\t44 8b 94 24 40 01 00 \tmov    0x140(%rsp),%r10d\n    189e:\t00 \n    189f:\t4c 89 ac 24 10 01 00 \tmov    %r13,0x110(%rsp)\n    18a6:\t00 \n    18a7:\t4d 89 cd             \tmov    %r9,%r13\n    18aa:\t44 0f af 94 24 38 01 \timul   0x138(%rsp),%r10d\n    18b1:\t00 00 \n    18b3:\t4c 8b 9c 24 30 01 00 \tmov    0x130(%rsp),%r11\n    18ba:\t00 \n    18bb:\t64 4c 8b 0c 25 28 00 \tmov    %fs:0x28,%r9\n    18c2:\t00 00 \n    18c4:\t4c 89 8c 24 e8 00 00 \tmov    %r9,0xe8(%rsp)\n    18cb:\t00 \n    18cc:\t4c 8b 8c 24 48 01 00 \tmov    0x148(%rsp),%r9\n    18d3:\t00 \n    18d4:\t41 c1 e2 04          \tshl    $0x4,%r10d\n    18d8:\t45 85 d2             \ttest   %r10d,%r10d\n    18db:\t0f 8e 0f 01 00 00    \tjle    19f0 <gdn_win32_flush_all18_fp12_launch+0x160>\n    18e1:\t48 b8 80 00 00 00 01 \tmovabs $0x100000080,%rax\n    18e8:\t00 00 00 \n    18eb:\t48 89 9c 24 f8 00 00 \tmov    %rbx,0xf8(%rsp)\n    18f2:\t00 \n    18f3:\t48 89 fb             \tmov    %rdi,%rbx\n    18f6:\t48 89 44 24 68       \tmov    %rax,0x68(%rsp)\n    18fb:\tb8 00 01 00 00       \tmov    $0x100,%eax\n    1900:\t41 39 c2             \tcmp    %eax,%r10d\n    1903:\t4c 89 b4 24 18 01 00 \tmov    %r14,0x118(%rsp)\n    190a:\t00 \n    190b:\t49 89 f6             \tmov    %rsi,%r14\n    190e:\t41 0f 4e c2          \tcmovle %r10d,%eax\n    1912:\t4c 89 bc 24 20 01 00 \tmov    %r15,0x120(%rsp)\n    1919:\t00 \n    191a:\t49 89 d7             \tmov    %rdx,%r15\n    191d:\tba 01 00 00 00       \tmov    $0x1,%edx\n    1922:\t48 89 ac 24 00 01 00 \tmov    %rbp,0x100(%rsp)\n    1929:\t00 \n    192a:\t48 89 cd             \tmov    %rcx,%rbp\n    192d:\t48 89 d1             \tmov    %rdx,%rcx\n    1930:\t89 84 24 94 00 00 00 \tmov    %eax,0x94(%rsp)\n    1937:\t48 b8 01 00 00 00 01 \tmovabs $0x100000001,%rax\n    193e:\t00 00 00 \n    1941:\t48 89 84 24 98 00 00 \tmov    %rax,0x98(%rsp)\n    1948:\t00 \n    1949:\t48 8b bc 24 94 00 00 \tmov    0x94(%rsp),%rdi\n    1950:\t00 \n    1951:\t48 b8 80 00 00 00 01 \tmovabs $0x100000080,%rax\n    1958:\t00 00 00 \n    195b:\t8b b4 24 9c 00 00 00 \tmov    0x9c(%rsp),%esi\n    1962:\t4c 89 a4 24 08 01 00 \tmov    %r12,0x108(%rsp)\n    1969:\t00 \n    196a:\t48 89 c2             \tmov    %rax,%rdx\n    196d:\t4d 89 c4             \tmov    %r8,%r12\n    1970:\t45 31 c0             \txor    %r8d,%r8d\n    1973:\t44 89 54 24 04       \tmov    %r10d,0x4(%rsp)\n    1978:\t4c 89 5c 24 08       \tmov    %r11,0x8(%rsp)\n    197d:\tc7 44 24 70 01 00 00 \tmovl   $0x1,0x70(%rsp)\n    1984:\t00 \n    1985:\te8 00 00 00 00       \tcall   198a <gdn_win32_flush_all18_fp12_launch+0xfa>\n    198a:\t44 8b 54 24 04       \tmov    0x4(%rsp),%r10d\n    198f:\t4c 8b 5c 24 08       \tmov    0x8(%rsp),%r11\n    1994:\t85 c0                \ttest   %eax,%eax\n    1996:\t0f 84 84 00 00 00    \tje     1a20 <gdn_win32_flush_all18_fp12_launch+0x190>\n    199c:\t48 8b 84 24 e8 00 00 \tmov    0xe8(%rsp),%rax\n    19a3:\t00 \n    19a4:\t64 48 2b 04 25 28 00 \tsub    %fs:0x28,%rax\n    19ab:\t00 00 \n    19ad:\t0f 85 22 02 00 00    \tjne    1bd5 <gdn_win32_flush_all18_fp12_launch+0x345>\n    19b3:\t48 8b 9c 24 f8 00 00 \tmov    0xf8(%rsp),%rbx\n    19ba:\t00 \n    19bb:\t48 8b ac 24 00 01 00 \tmov    0x100(%rsp),%rbp\n    19c2:\t00 \n    19c3:\t4c 8b a4 24 08 01 00 \tmov    0x108(%rsp),%r12\n    19ca:\t00 \n    19cb:\t4c 8b b4 24 18 01 00 \tmov    0x118(%rsp),%r14\n    19d2:\t00 \n    19d3:\t4c 8b bc 24 20 01 00 \tmov    0x120(%rsp),%r15\n    19da:\t00 \n    19db:\t4c 8b ac 24 10 01 00 \tmov    0x110(%rsp),%r13\n    19e2:\t00 \n    19e3:\t48 81 c4 28 01 00 00 \tadd    $0x128,%rsp\n    19ea:\te9 00 00 00 00       \tjmp    19ef <gdn_win32_flush_all18_fp12_launch+0x15f>\n    19ef:\t90                   \tnop\n    19f0:\t48 8b 84 24 e8 00 00 \tmov    0xe8(%rsp),%rax\n    19f7:\t00 \n    19f8:\t64 48 2b 04 25 28 00 \tsub    %fs:0x28,%rax\n    19ff:\t00 00 \n    1a01:\t0f 85 a6 01 00 00    \tjne    1bad <gdn_win32_flush_all18_fp12_launch+0x31d>\n    1a07:\t4c 8b ac 24 10 01 00 \tmov    0x110(%rsp),%r13\n    1a0e:\t00 \n    1a0f:\t31 c0                \txor    %eax,%eax\n    1a11:\t48 81 c4 28 01 00 00 \tadd    $0x128,%rsp\n    1a18:\tc3                   \tret\n    1a19:\t0f 1f 80 00 00 00 00 \tnopl   0x0(%rax)\n    1a20:\t48 8d 44 24 28       \tlea    0x28(%rsp),%rax\n    1a25:\t48 8d 54 24 20       \tlea    0x20(%rsp),%rdx\n    1a2a:\t44 89 54 24 1c       \tmov    %r10d,0x1c(%rsp)\n    1a2f:\t66 48 0f 6e c2       \tmovq   %rdx,%xmm0\n    1a34:\t66 48 0f 6e c8       \tmovq   %rax,%xmm1\n    1a39:\t48 8d 74 24 30       \tlea    0x30(%rsp),%rsi\n    1a3e:\t48 89 5c 24 20       \tmov    %rbx,0x20(%rsp)\n    1a43:\t66 0f 6c c1          \tpunpcklqdq %xmm1,%xmm0\n    1a47:\t48 8d 44 24 38       \tlea    0x38(%rsp),%rax\n    1a4c:\t48 8d 7c 24 40       \tlea    0x40(%rsp),%rdi\n    1a51:\t4c 89 74 24 28       \tmov    %r14,0x28(%rsp)\n    1a56:\t66 48 0f 6e d0       \tmovq   %rax,%xmm2\n    1a5b:\t48 8d 44 24 48       \tlea    0x48(%rsp),%rax\n    1a60:\t48 8d 54 24 50       \tlea    0x50(%rsp),%rdx\n    1a65:\t0f 29 84 24 a0 00 00 \tmovaps %xmm0,0xa0(%rsp)\n    1a6c:\t00 \n    1a6d:\t66 48 0f 6e c6       \tmovq   %rsi,%xmm0\n    1a72:\t66 48 0f 6e d8       \tmovq   %rax,%xmm3\n    1a77:\t48 8d 44 24 1c       \tlea    0x1c(%rsp),%rax\n    1a7c:\t4c 89 7c 24 30       \tmov    %r15,0x30(%rsp)\n    1a81:\t66 0f 6c c2          \tpunpcklqdq %xmm2,%xmm0\n    1a85:\t66 48 0f 6e e0       \tmovq   %rax,%xmm4\n    1a8a:\t48 89 6c 24 38       \tmov    %rbp,0x38(%rsp)\n    1a8f:\t0f 29 84 24 b0 00 00 \tmovaps %xmm0,0xb0(%rsp)\n    1a96:\t00 \n    1a97:\t66 48 0f 6e c7       \tmovq   %rdi,%xmm0\n    1a9c:\t66 0f 6c c3          \tpunpcklqdq %xmm3,%xmm0\n    1aa0:\t4c 89 64 24 40       \tmov    %r12,0x40(%rsp)\n    1aa5:\t0f 29 84 24 c0 00 00 \tmovaps %xmm0,0xc0(%rsp)\n    1aac:\t00 \n    1aad:\t66 48 0f 6e c2       \tmovq   %rdx,%xmm0\n    1ab2:\t4c 89 6c 24 48       \tmov    %r13,0x48(%rsp)\n    1ab7:\t66 0f 6c c4          \tpunpcklqdq %xmm4,%xmm0\n    1abb:\t4c 89 5c 24 50       \tmov    %r11,0x50(%rsp)\n    1ac0:\t0f 29 84 24 d0 00 00 \tmovaps %xmm0,0xd0(%rsp)\n    1ac7:\t00 \n    1ac8:\t0f b6 05 00 00 00 00 \tmovzbl 0x0(%rip),%eax        # 1acf <gdn_win32_flush_all18_fp12_launch+0x23f>\n    1acf:\t84 c0                \ttest   %al,%al\n    1ad1:\t75 14                \tjne    1ae7 <gdn_win32_flush_all18_fp12_launch+0x257>\n    1ad3:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1ada <gdn_win32_flush_all18_fp12_launch+0x24a>\n    1ada:\te8 00 00 00 00       \tcall   1adf <gdn_win32_flush_all18_fp12_launch+0x24f>\n    1adf:\t85 c0                \ttest   %eax,%eax\n    1ae1:\t0f 85 99 00 00 00    \tjne    1b80 <gdn_win32_flush_all18_fp12_launch+0x2f0>\n    1ae7:\t48 b8 01 00 00 00 01 \tmovabs $0x100000001,%rax\n    1aee:\t00 00 00 \n    1af1:\t48 8d 4c 24 60       \tlea    0x60(%rsp),%rcx\n    1af6:\t48 8d 54 24 58       \tlea    0x58(%rsp),%rdx\n    1afb:\tc7 84 24 80 00 00 00 \tmovl   $0x1,0x80(%rsp)\n    1b02:\t01 00 00 00 \n    1b06:\t48 8d b4 24 88 00 00 \tlea    0x88(%rsp),%rsi\n    1b0d:\t00 \n    1b0e:\t48 8d 7c 24 78       \tlea    0x78(%rsp),%rdi\n    1b13:\t48 89 44 24 78       \tmov    %rax,0x78(%rsp)\n    1b18:\t48 89 84 24 88 00 00 \tmov    %rax,0x88(%rsp)\n    1b1f:\t00 \n    1b20:\tc7 84 24 90 00 00 00 \tmovl   $0x1,0x90(%rsp)\n    1b27:\t01 00 00 00 \n    1b2b:\te8 00 00 00 00       \tcall   1b30 <gdn_win32_flush_all18_fp12_launch+0x2a0>\n    1b30:\t85 c0                \ttest   %eax,%eax\n    1b32:\t0f 85 64 fe ff ff    \tjne    199c <gdn_win32_flush_all18_fp12_launch+0x10c>\n    1b38:\tff 74 24 60          \tpush   0x60(%rsp)\n    1b3c:\t48 8b 3d 00 00 00 00 \tmov    0x0(%rip),%rdi        # 1b43 <gdn_win32_flush_all18_fp12_launch+0x2b3>\n    1b43:\tff 74 24 60          \tpush   0x60(%rsp)\n    1b47:\t48 8b 8c 24 98 00 00 \tmov    0x98(%rsp),%rcx\n    1b4e:\t00 \n    1b4f:\t44 8b 84 24 a0 00 00 \tmov    0xa0(%rsp),%r8d\n    1b56:\t00 \n    1b57:\t48 8b b4 24 88 00 00 \tmov    0x88(%rsp),%rsi\n    1b5e:\t00 \n    1b5f:\t8b 94 24 90 00 00 00 \tmov    0x90(%rsp),%edx\n    1b66:\t4c 8d 8c 24 b0 00 00 \tlea    0xb0(%rsp),%r9\n    1b6d:\t00 \n    1b6e:\te8 00 00 00 00       \tcall   1b73 <gdn_win32_flush_all18_fp12_launch+0x2e3>\n    1b73:\t58                   \tpop    %rax\n    1b74:\t5a                   \tpop    %rdx\n    1b75:\te9 22 fe ff ff       \tjmp    199c <gdn_win32_flush_all18_fp12_launch+0x10c>\n    1b7a:\t66 0f 1f 44 00 00    \tnopw   0x0(%rax,%rax,1)\n    1b80:\t48 8d 35 d9 ec ff ff \tlea    -0x1327(%rip),%rsi        # 860 <_ZN54_GLOBAL__N__fec8dedd_21_s0_fp10_win32_g256_cu_0374143cL36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii>\n    1b87:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1b8e <gdn_win32_flush_all18_fp12_launch+0x2fe>\n    1b8e:\te8 00 00 00 00       \tcall   1b93 <gdn_win32_flush_all18_fp12_launch+0x303>\n    1b93:\t85 c0                \ttest   %eax,%eax\n    1b95:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1b9c <gdn_win32_flush_all18_fp12_launch+0x30c>\n    1b9c:\t0f 94 05 00 00 00 00 \tsete   0x0(%rip)        # 1ba3 <gdn_win32_flush_all18_fp12_launch+0x313>\n    1ba3:\te8 00 00 00 00       \tcall   1ba8 <gdn_win32_flush_all18_fp12_launch+0x318>\n    1ba8:\te9 3a ff ff ff       \tjmp    1ae7 <gdn_win32_flush_all18_fp12_launch+0x257>\n    1bad:\t48 89 9c 24 f8 00 00 \tmov    %rbx,0xf8(%rsp)\n    1bb4:\t00 \n    1bb5:\t48 89 ac 24 00 01 00 \tmov    %rbp,0x100(%rsp)\n    1bbc:\t00 \n    1bbd:\t4c 89 a4 24 08 01 00 \tmov    %r12,0x108(%rsp)\n    1bc4:\t00 \n    1bc5:\t4c 89 b4 24 18 01 00 \tmov    %r14,0x118(%rsp)\n    1bcc:\t00 \n    1bcd:\t4c 89 bc 24 20 01 00 \tmov    %r15,0x120(%rsp)\n    1bd4:\t00 \n    1bd5:\te8 00 00 00 00       \tcall   1bda <gdn_win32_flush_all18_fp12_launch+0x34a>\n    1bda:\t48 89 c3             \tmov    %rax,%rbx\n    1bdd:\te9 00 00 00 00       \tjmp    1be2 <gdn_win32_flush_all18_fp12_launch+0x352>\n\nDisassembly of section .text.unlikely:\n\nDisassembly of section .text.startup:",
+    "obj_launcher_g512": "experiments/.build/s35/deltalog_micro/g512.o:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n0000000000001890 <gdn_win32_flush_all18_fp12_launch>:\n    1890:\t48 81 ec 28 01 00 00 \tsub    $0x128,%rsp\n    1897:\t44 8b 94 24 40 01 00 \tmov    0x140(%rsp),%r10d\n    189e:\t00 \n    189f:\t4c 89 ac 24 10 01 00 \tmov    %r13,0x110(%rsp)\n    18a6:\t00 \n    18a7:\t4d 89 cd             \tmov    %r9,%r13\n    18aa:\t44 0f af 94 24 38 01 \timul   0x138(%rsp),%r10d\n    18b1:\t00 00 \n    18b3:\t4c 8b 9c 24 30 01 00 \tmov    0x130(%rsp),%r11\n    18ba:\t00 \n    18bb:\t64 4c 8b 0c 25 28 00 \tmov    %fs:0x28,%r9\n    18c2:\t00 00 \n    18c4:\t4c 89 8c 24 e8 00 00 \tmov    %r9,0xe8(%rsp)\n    18cb:\t00 \n    18cc:\t4c 8b 8c 24 48 01 00 \tmov    0x148(%rsp),%r9\n    18d3:\t00 \n    18d4:\t41 c1 e2 04          \tshl    $0x4,%r10d\n    18d8:\t45 85 d2             \ttest   %r10d,%r10d\n    18db:\t0f 8e 0f 01 00 00    \tjle    19f0 <gdn_win32_flush_all18_fp12_launch+0x160>\n    18e1:\t48 b8 80 00 00 00 01 \tmovabs $0x100000080,%rax\n    18e8:\t00 00 00 \n    18eb:\t48 89 9c 24 f8 00 00 \tmov    %rbx,0xf8(%rsp)\n    18f2:\t00 \n    18f3:\t48 89 fb             \tmov    %rdi,%rbx\n    18f6:\t48 89 44 24 68       \tmov    %rax,0x68(%rsp)\n    18fb:\tb8 00 02 00 00       \tmov    $0x200,%eax\n    1900:\t41 39 c2             \tcmp    %eax,%r10d\n    1903:\t4c 89 b4 24 18 01 00 \tmov    %r14,0x118(%rsp)\n    190a:\t00 \n    190b:\t49 89 f6             \tmov    %rsi,%r14\n    190e:\t41 0f 4e c2          \tcmovle %r10d,%eax\n    1912:\t4c 89 bc 24 20 01 00 \tmov    %r15,0x120(%rsp)\n    1919:\t00 \n    191a:\t49 89 d7             \tmov    %rdx,%r15\n    191d:\tba 01 00 00 00       \tmov    $0x1,%edx\n    1922:\t48 89 ac 24 00 01 00 \tmov    %rbp,0x100(%rsp)\n    1929:\t00 \n    192a:\t48 89 cd             \tmov    %rcx,%rbp\n    192d:\t48 89 d1             \tmov    %rdx,%rcx\n    1930:\t89 84 24 94 00 00 00 \tmov    %eax,0x94(%rsp)\n    1937:\t48 b8 01 00 00 00 01 \tmovabs $0x100000001,%rax\n    193e:\t00 00 00 \n    1941:\t48 89 84 24 98 00 00 \tmov    %rax,0x98(%rsp)\n    1948:\t00 \n    1949:\t48 8b bc 24 94 00 00 \tmov    0x94(%rsp),%rdi\n    1950:\t00 \n    1951:\t48 b8 80 00 00 00 01 \tmovabs $0x100000080,%rax\n    1958:\t00 00 00 \n    195b:\t8b b4 24 9c 00 00 00 \tmov    0x9c(%rsp),%esi\n    1962:\t4c 89 a4 24 08 01 00 \tmov    %r12,0x108(%rsp)\n    1969:\t00 \n    196a:\t48 89 c2             \tmov    %rax,%rdx\n    196d:\t4d 89 c4             \tmov    %r8,%r12\n    1970:\t45 31 c0             \txor    %r8d,%r8d\n    1973:\t44 89 54 24 04       \tmov    %r10d,0x4(%rsp)\n    1978:\t4c 89 5c 24 08       \tmov    %r11,0x8(%rsp)\n    197d:\tc7 44 24 70 01 00 00 \tmovl   $0x1,0x70(%rsp)\n    1984:\t00 \n    1985:\te8 00 00 00 00       \tcall   198a <gdn_win32_flush_all18_fp12_launch+0xfa>\n    198a:\t44 8b 54 24 04       \tmov    0x4(%rsp),%r10d\n    198f:\t4c 8b 5c 24 08       \tmov    0x8(%rsp),%r11\n    1994:\t85 c0                \ttest   %eax,%eax\n    1996:\t0f 84 84 00 00 00    \tje     1a20 <gdn_win32_flush_all18_fp12_launch+0x190>\n    199c:\t48 8b 84 24 e8 00 00 \tmov    0xe8(%rsp),%rax\n    19a3:\t00 \n    19a4:\t64 48 2b 04 25 28 00 \tsub    %fs:0x28,%rax\n    19ab:\t00 00 \n    19ad:\t0f 85 22 02 00 00    \tjne    1bd5 <gdn_win32_flush_all18_fp12_launch+0x345>\n    19b3:\t48 8b 9c 24 f8 00 00 \tmov    0xf8(%rsp),%rbx\n    19ba:\t00 \n    19bb:\t48 8b ac 24 00 01 00 \tmov    0x100(%rsp),%rbp\n    19c2:\t00 \n    19c3:\t4c 8b a4 24 08 01 00 \tmov    0x108(%rsp),%r12\n    19ca:\t00 \n    19cb:\t4c 8b b4 24 18 01 00 \tmov    0x118(%rsp),%r14\n    19d2:\t00 \n    19d3:\t4c 8b bc 24 20 01 00 \tmov    0x120(%rsp),%r15\n    19da:\t00 \n    19db:\t4c 8b ac 24 10 01 00 \tmov    0x110(%rsp),%r13\n    19e2:\t00 \n    19e3:\t48 81 c4 28 01 00 00 \tadd    $0x128,%rsp\n    19ea:\te9 00 00 00 00       \tjmp    19ef <gdn_win32_flush_all18_fp12_launch+0x15f>\n    19ef:\t90                   \tnop\n    19f0:\t48 8b 84 24 e8 00 00 \tmov    0xe8(%rsp),%rax\n    19f7:\t00 \n    19f8:\t64 48 2b 04 25 28 00 \tsub    %fs:0x28,%rax\n    19ff:\t00 00 \n    1a01:\t0f 85 a6 01 00 00    \tjne    1bad <gdn_win32_flush_all18_fp12_launch+0x31d>\n    1a07:\t4c 8b ac 24 10 01 00 \tmov    0x110(%rsp),%r13\n    1a0e:\t00 \n    1a0f:\t31 c0                \txor    %eax,%eax\n    1a11:\t48 81 c4 28 01 00 00 \tadd    $0x128,%rsp\n    1a18:\tc3                   \tret\n    1a19:\t0f 1f 80 00 00 00 00 \tnopl   0x0(%rax)\n    1a20:\t48 8d 44 24 28       \tlea    0x28(%rsp),%rax\n    1a25:\t48 8d 54 24 20       \tlea    0x20(%rsp),%rdx\n    1a2a:\t44 89 54 24 1c       \tmov    %r10d,0x1c(%rsp)\n    1a2f:\t66 48 0f 6e c2       \tmovq   %rdx,%xmm0\n    1a34:\t66 48 0f 6e c8       \tmovq   %rax,%xmm1\n    1a39:\t48 8d 74 24 30       \tlea    0x30(%rsp),%rsi\n    1a3e:\t48 89 5c 24 20       \tmov    %rbx,0x20(%rsp)\n    1a43:\t66 0f 6c c1          \tpunpcklqdq %xmm1,%xmm0\n    1a47:\t48 8d 44 24 38       \tlea    0x38(%rsp),%rax\n    1a4c:\t48 8d 7c 24 40       \tlea    0x40(%rsp),%rdi\n    1a51:\t4c 89 74 24 28       \tmov    %r14,0x28(%rsp)\n    1a56:\t66 48 0f 6e d0       \tmovq   %rax,%xmm2\n    1a5b:\t48 8d 44 24 48       \tlea    0x48(%rsp),%rax\n    1a60:\t48 8d 54 24 50       \tlea    0x50(%rsp),%rdx\n    1a65:\t0f 29 84 24 a0 00 00 \tmovaps %xmm0,0xa0(%rsp)\n    1a6c:\t00 \n    1a6d:\t66 48 0f 6e c6       \tmovq   %rsi,%xmm0\n    1a72:\t66 48 0f 6e d8       \tmovq   %rax,%xmm3\n    1a77:\t48 8d 44 24 1c       \tlea    0x1c(%rsp),%rax\n    1a7c:\t4c 89 7c 24 30       \tmov    %r15,0x30(%rsp)\n    1a81:\t66 0f 6c c2          \tpunpcklqdq %xmm2,%xmm0\n    1a85:\t66 48 0f 6e e0       \tmovq   %rax,%xmm4\n    1a8a:\t48 89 6c 24 38       \tmov    %rbp,0x38(%rsp)\n    1a8f:\t0f 29 84 24 b0 00 00 \tmovaps %xmm0,0xb0(%rsp)\n    1a96:\t00 \n    1a97:\t66 48 0f 6e c7       \tmovq   %rdi,%xmm0\n    1a9c:\t66 0f 6c c3          \tpunpcklqdq %xmm3,%xmm0\n    1aa0:\t4c 89 64 24 40       \tmov    %r12,0x40(%rsp)\n    1aa5:\t0f 29 84 24 c0 00 00 \tmovaps %xmm0,0xc0(%rsp)\n    1aac:\t00 \n    1aad:\t66 48 0f 6e c2       \tmovq   %rdx,%xmm0\n    1ab2:\t4c 89 6c 24 48       \tmov    %r13,0x48(%rsp)\n    1ab7:\t66 0f 6c c4          \tpunpcklqdq %xmm4,%xmm0\n    1abb:\t4c 89 5c 24 50       \tmov    %r11,0x50(%rsp)\n    1ac0:\t0f 29 84 24 d0 00 00 \tmovaps %xmm0,0xd0(%rsp)\n    1ac7:\t00 \n    1ac8:\t0f b6 05 00 00 00 00 \tmovzbl 0x0(%rip),%eax        # 1acf <gdn_win32_flush_all18_fp12_launch+0x23f>\n    1acf:\t84 c0                \ttest   %al,%al\n    1ad1:\t75 14                \tjne    1ae7 <gdn_win32_flush_all18_fp12_launch+0x257>\n    1ad3:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1ada <gdn_win32_flush_all18_fp12_launch+0x24a>\n    1ada:\te8 00 00 00 00       \tcall   1adf <gdn_win32_flush_all18_fp12_launch+0x24f>\n    1adf:\t85 c0                \ttest   %eax,%eax\n    1ae1:\t0f 85 99 00 00 00    \tjne    1b80 <gdn_win32_flush_all18_fp12_launch+0x2f0>\n    1ae7:\t48 b8 01 00 00 00 01 \tmovabs $0x100000001,%rax\n    1aee:\t00 00 00 \n    1af1:\t48 8d 4c 24 60       \tlea    0x60(%rsp),%rcx\n    1af6:\t48 8d 54 24 58       \tlea    0x58(%rsp),%rdx\n    1afb:\tc7 84 24 80 00 00 00 \tmovl   $0x1,0x80(%rsp)\n    1b02:\t01 00 00 00 \n    1b06:\t48 8d b4 24 88 00 00 \tlea    0x88(%rsp),%rsi\n    1b0d:\t00 \n    1b0e:\t48 8d 7c 24 78       \tlea    0x78(%rsp),%rdi\n    1b13:\t48 89 44 24 78       \tmov    %rax,0x78(%rsp)\n    1b18:\t48 89 84 24 88 00 00 \tmov    %rax,0x88(%rsp)\n    1b1f:\t00 \n    1b20:\tc7 84 24 90 00 00 00 \tmovl   $0x1,0x90(%rsp)\n    1b27:\t01 00 00 00 \n    1b2b:\te8 00 00 00 00       \tcall   1b30 <gdn_win32_flush_all18_fp12_launch+0x2a0>\n    1b30:\t85 c0                \ttest   %eax,%eax\n    1b32:\t0f 85 64 fe ff ff    \tjne    199c <gdn_win32_flush_all18_fp12_launch+0x10c>\n    1b38:\tff 74 24 60          \tpush   0x60(%rsp)\n    1b3c:\t48 8b 3d 00 00 00 00 \tmov    0x0(%rip),%rdi        # 1b43 <gdn_win32_flush_all18_fp12_launch+0x2b3>\n    1b43:\tff 74 24 60          \tpush   0x60(%rsp)\n    1b47:\t48 8b 8c 24 98 00 00 \tmov    0x98(%rsp),%rcx\n    1b4e:\t00 \n    1b4f:\t44 8b 84 24 a0 00 00 \tmov    0xa0(%rsp),%r8d\n    1b56:\t00 \n    1b57:\t48 8b b4 24 88 00 00 \tmov    0x88(%rsp),%rsi\n    1b5e:\t00 \n    1b5f:\t8b 94 24 90 00 00 00 \tmov    0x90(%rsp),%edx\n    1b66:\t4c 8d 8c 24 b0 00 00 \tlea    0xb0(%rsp),%r9\n    1b6d:\t00 \n    1b6e:\te8 00 00 00 00       \tcall   1b73 <gdn_win32_flush_all18_fp12_launch+0x2e3>\n    1b73:\t58                   \tpop    %rax\n    1b74:\t5a                   \tpop    %rdx\n    1b75:\te9 22 fe ff ff       \tjmp    199c <gdn_win32_flush_all18_fp12_launch+0x10c>\n    1b7a:\t66 0f 1f 44 00 00    \tnopw   0x0(%rax,%rax,1)\n    1b80:\t48 8d 35 d9 ec ff ff \tlea    -0x1327(%rip),%rsi        # 860 <_ZN54_GLOBAL__N__992fdff2_21_s0_fp10_win32_g512_cu_0374143cL36gdn_win32_flush_all18_fpn_mma_kernelILi12EEEvPhS1_S1_PK6__halfS4_PKfPKii>\n    1b87:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1b8e <gdn_win32_flush_all18_fp12_launch+0x2fe>\n    1b8e:\te8 00 00 00 00       \tcall   1b93 <gdn_win32_flush_all18_fp12_launch+0x303>\n    1b93:\t85 c0                \ttest   %eax,%eax\n    1b95:\t48 8d 3d 00 00 00 00 \tlea    0x0(%rip),%rdi        # 1b9c <gdn_win32_flush_all18_fp12_launch+0x30c>\n    1b9c:\t0f 94 05 00 00 00 00 \tsete   0x0(%rip)        # 1ba3 <gdn_win32_flush_all18_fp12_launch+0x313>\n    1ba3:\te8 00 00 00 00       \tcall   1ba8 <gdn_win32_flush_all18_fp12_launch+0x318>\n    1ba8:\te9 3a ff ff ff       \tjmp    1ae7 <gdn_win32_flush_all18_fp12_launch+0x257>\n    1bad:\t48 89 9c 24 f8 00 00 \tmov    %rbx,0xf8(%rsp)\n    1bb4:\t00 \n    1bb5:\t48 89 ac 24 00 01 00 \tmov    %rbp,0x100(%rsp)\n    1bbc:\t00 \n    1bbd:\t4c 89 a4 24 08 01 00 \tmov    %r12,0x108(%rsp)\n    1bc4:\t00 \n    1bc5:\t4c 89 b4 24 18 01 00 \tmov    %r14,0x118(%rsp)\n    1bcc:\t00 \n    1bcd:\t4c 89 bc 24 20 01 00 \tmov    %r15,0x120(%rsp)\n    1bd4:\t00 \n    1bd5:\te8 00 00 00 00       \tcall   1bda <gdn_win32_flush_all18_fp12_launch+0x34a>\n    1bda:\t48 89 c3             \tmov    %rax,%rbx\n    1bdd:\te9 00 00 00 00       \tjmp    1be2 <gdn_win32_flush_all18_fp12_launch+0x352>\n\nDisassembly of section .text.unlikely:\n\nDisassembly of section .text.startup:"
+  },
+  "state_equivalence_beyond_32": {
+    "B32": {
+      "B": 32,
+      "n_gdn": 18,
+      "total_bh": 9216,
+      "total_steps_checked": 70,
+      "n_full_flushes": 2,
+      "extra_deferred_steps": 6,
+      "flushes": [
+        {
+          "step": 32,
+          "hi_bitwise_eq": true,
+          "lo_bitwise_eq": true,
+          "eb_bitwise_eq": true,
+          "fp12_vs_fp32_rel_l2": 0.003336,
+          "fp12_vs_fp32_max_abs": 0.001633,
+          "fp32_layers_checked": 18
+        },
+        {
+          "step": 64,
+          "hi_bitwise_eq": true,
+          "lo_bitwise_eq": true,
+          "eb_bitwise_eq": true,
+          "fp12_vs_fp32_rel_l2": 0.004035,
+          "fp12_vs_fp32_max_abs": 0.001749,
+          "fp32_layers_checked": 18
+        }
+      ],
+      "post_flush_deferred_readout_rel_l2": 0.003721,
+      "g256_vs_g512_exact_bitwise": true
+    },
+    "B64": {
+      "B": 64,
+      "n_gdn": 18,
+      "total_bh": 18432,
+      "total_steps_checked": 70,
+      "n_full_flushes": 2,
+      "extra_deferred_steps": 6,
+      "flushes": [
+        {
+          "step": 32,
+          "hi_bitwise_eq": true,
+          "lo_bitwise_eq": true,
+          "eb_bitwise_eq": true,
+          "fp12_vs_fp32_rel_l2": 0.003335,
+          "fp12_vs_fp32_max_abs": 0.001372,
+          "fp32_layers_checked": 2
+        },
+        {
+          "step": 64,
+          "hi_bitwise_eq": true,
+          "lo_bitwise_eq": true,
+          "eb_bitwise_eq": true,
+          "fp12_vs_fp32_rel_l2": 0.004035,
+          "fp12_vs_fp32_max_abs": 0.001701,
+          "fp32_layers_checked": 2
+        }
+      ],
+      "post_flush_deferred_readout_rel_l2": 0.003728,
+      "g256_vs_g512_exact_bitwise": true
+    }
+  },
+  "timings": {
+    "B32": {
+      "B": 32,
+      "total_bh": 9216,
+      "g512_med_ms": 3.4352,
+      "g512_mad_ms": 0.0018,
+      "g256_med_ms": 3.5553,
+      "g256_mad_ms": 0.0021,
+      "sp_256_vs_512": 0.9662,
+      "wins_256_vs_512": 0,
+      "reps": 19,
+      "g512_times_ms": [
+        3.4365,
+        3.4396,
+        3.4345,
+        3.4325,
+        3.4253,
+        3.4332,
+        3.4314,
+        3.4335,
+        3.4304,
+        3.4355,
+        3.4417,
+        3.4345,
+        3.4355,
+        3.4355,
+        3.4355,
+        3.4284,
+        3.4427,
+        3.4355,
+        3.4352
+      ],
+      "g256_times_ms": [
+        3.5543,
+        3.5697,
+        3.5584,
+        3.5531,
+        3.5545,
+        3.5543,
+        3.5553,
+        3.5512,
+        3.5574,
+        3.5532,
+        3.5614,
+        3.5553,
+        3.5491,
+        3.5553,
+        3.5553,
+        3.5597,
+        3.5717,
+        3.5574,
+        3.5574
+      ],
+      "informational_sweep": {
+        "g60": {
+          "med_ms": 3.4161,
+          "mad_ms": 0.0039
+        },
+        "g120": {
+          "med_ms": 3.4176,
+          "mad_ms": 0.0027
+        },
+        "g256": {
+          "med_ms": 3.5594,
+          "mad_ms": 0.0037
+        },
+        "g512": {
+          "med_ms": 3.4417,
+          "mad_ms": 0.0035
+        }
+      }
+    },
+    "B64": {
+      "B": 64,
+      "total_bh": 18432,
+      "g512_med_ms": 6.8771,
+      "g512_mad_ms": 0.0163,
+      "g256_med_ms": 7.1291,
+      "g256_mad_ms": 0.0144,
+      "sp_256_vs_512": 0.9647,
+      "wins_256_vs_512": 0,
+      "reps": 19,
+      "g512_times_ms": [
+        6.8833,
+        6.878,
+        6.8771,
+        6.8833,
+        6.8792,
+        6.8966,
+        6.8966,
+        6.8843,
+        6.8925,
+        6.8751,
+        6.8833,
+        6.8506,
+        6.8608,
+        6.8577,
+        6.8485,
+        6.8505,
+        6.8506,
+        6.833,
+        6.8289
+      ],
+      "g256_times_ms": [
+        7.1467,
+        7.1177,
+        7.1406,
+        7.1424,
+        7.1412,
+        7.1782,
+        7.168,
+        7.1559,
+        7.1526,
+        7.122,
+        7.1341,
+        7.1219,
+        7.1291,
+        7.1197,
+        7.1147,
+        7.1107,
+        7.1115,
+        7.088,
+        7.0799
+      ],
+      "informational_sweep": {
+        "g60": {
+          "med_ms": 6.8146,
+          "mad_ms": 0.0098
+        },
+        "g120": {
+          "med_ms": 6.8065,
+          "mad_ms": 0.004
+        },
+        "g256": {
+          "med_ms": 7.0834,
+          "mad_ms": 0.006
+        },
+        "g512": {
+          "med_ms": 6.8654,
+          "mad_ms": 0.0045
+        }
+      }
+    }
+  },
+  "wall_seconds": 9.9
+}
