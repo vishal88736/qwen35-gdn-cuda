@@ -1,0 +1,329 @@
+{
+  "packed_b1_w6_middle_down": {
+    "rows": [
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 1,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.004159503588141154
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 1,
+        "positions": 23,
+        "misses": 0,
+        "kl_sum": 0.062293968014516476
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 2,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.003561731533788436
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 2,
+        "positions": 15,
+        "misses": 0,
+        "kl_sum": 0.041388485754772095
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 3,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.0018357099133388642
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 3,
+        "positions": 15,
+        "misses": 0,
+        "kl_sum": 0.03693371770360741
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 2,
+        "context": 5,
+        "positions": 2,
+        "misses": 0,
+        "kl_sum": 0.005228490387013652
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 2,
+        "context": 5,
+        "positions": 30,
+        "misses": 1,
+        "kl_sum": 0.04872045167979902
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 2,
+        "context": 37,
+        "positions": 2,
+        "misses": 0,
+        "kl_sum": 0.005437298885390473
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 2,
+        "context": 37,
+        "positions": 46,
+        "misses": 0,
+        "kl_sum": 0.09367746889529995
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 64,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.0016331944809471165
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 64,
+        "positions": 23,
+        "misses": 0,
+        "kl_sum": 0.07583091194179074
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 65,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.002018504426608764
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 65,
+        "positions": 23,
+        "misses": 0,
+        "kl_sum": 0.06247890878308633
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 3,
+        "context": 100,
+        "positions": 3,
+        "misses": 0,
+        "kl_sum": 0.004178039565674786
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 3,
+        "context": 100,
+        "positions": 69,
+        "misses": 1,
+        "kl_sum": 0.1002893653055426
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 2,
+        "context": 192,
+        "positions": 2,
+        "misses": 0,
+        "kl_sum": 0.00289389628839532
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 2,
+        "context": 192,
+        "positions": 126,
+        "misses": 1,
+        "kl_sum": 0.24701535576536365
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 4,
+        "context": 256,
+        "positions": 4,
+        "misses": 0,
+        "kl_sum": 0.012500045421564736
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 4,
+        "context": 256,
+        "positions": 124,
+        "misses": 0,
+        "kl_sum": 0.21154217858388283
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 1,
+        "context": 512,
+        "positions": 1,
+        "misses": 0,
+        "kl_sum": 0.0028262719299890987
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 1,
+        "context": 512,
+        "positions": 47,
+        "misses": 0,
+        "kl_sum": 0.11862124063487602
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 8,
+        "context": 128,
+        "positions": 8,
+        "misses": 0,
+        "kl_sum": 0.017929080786677497
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 8,
+        "context": 128,
+        "positions": 120,
+        "misses": 2,
+        "kl_sum": 0.18765450251868132
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 16,
+        "context": 64,
+        "positions": 16,
+        "misses": 0,
+        "kl_sum": 0.02748578801484309
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 16,
+        "context": 64,
+        "positions": 496,
+        "misses": 8,
+        "kl_sum": 0.7600869294552617
+      },
+      {
+        "phase": "prefill",
+        "set": "dev",
+        "batch": 32,
+        "context": 32,
+        "positions": 32,
+        "misses": 2,
+        "kl_sum": 0.053975078197942464
+      },
+      {
+        "phase": "decode",
+        "set": "dev",
+        "batch": 32,
+        "context": 32,
+        "positions": 480,
+        "misses": 5,
+        "kl_sum": 0.7724664057081737
+      },
+      {
+        "phase": "decode",
+        "set": "stress",
+        "batch": 32,
+        "context": 256,
+        "positions": 3072,
+        "misses": 36,
+        "kl_sum": 5.059388631719489
+      }
+    ],
+    "dev": {
+      "positions": 1712,
+      "misses": 20,
+      "top1": 0.9883177570093458,
+      "kl": 0.0017316953996290708
+    },
+    "stress": {
+      "positions": 3072,
+      "misses": 36,
+      "top1": 0.98828125,
+      "kl": 0.0016469364035545213
+    },
+    "dev_decode": {
+      "positions": 1637,
+      "misses": 18,
+      "top1": 0.9890042761148442,
+      "kl": 0.001722052468384028
+    },
+    "dev_prefill": {
+      "positions": 75,
+      "misses": 2,
+      "top1": 0.9733333333333334,
+      "kl": 0.001942168445604206
+    },
+    "timings": {
+      "512": {
+        "w8": [
+          130.65402221679688,
+          130.5630645751953,
+          130.2670135498047,
+          130.5733184814453,
+          130.19747924804688,
+          130.09817504882812
+        ],
+        "w6": [
+          129.8094024658203,
+          129.4397430419922,
+          129.3516845703125,
+          129.63206481933594,
+          129.5858917236328,
+          129.39878845214844
+        ]
+      },
+      "4096": {
+        "w8": [
+          135.1700439453125,
+          135.39942932128906,
+          134.9232635498047,
+          134.9713897705078,
+          135.20895385742188,
+          134.9365692138672
+        ],
+        "w6": [
+          134.27813720703125,
+          134.17164611816406,
+          134.15321350097656,
+          134.3436737060547,
+          134.17677307128906,
+          134.8905029296875
+        ]
+      }
+    }
+  }
+}

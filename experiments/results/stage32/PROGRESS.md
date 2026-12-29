@@ -1,0 +1,67 @@
+# Stage 32 Progress
+
+- **Status:** In progress (initialized from frozen Stage 31 `090a69d`).
+- **Existing Stage 32 results inspected:**
+  - `base_gate.json`: 6/7 groups pass; `b1_stress_2` FAILS (`29/1024` misses = `97.17%`, KL `0.002884`).
+  - `w4_gate.json` (W4g64 B1 head): same misses on all 7 groups (`b1_stress_2` `29/1024`, KL `0.003290`; `b1_stress` `14/1024`, KL `0.004029`).
+  - `w4_pairs.json`: `1x4096x32` improved `126.207 -> 120.821 ms` (`-5.39 ms`, `-4.27%`, 4/4 wins); other 4 shapes neutral.
+- **Ablation milestone 1 (`experiments/results/stage32/ablation32.json`) — COMPLETE:**
+  - `base`: `dev=21(0.00164)`, `s1=14(0.00357)`, `s2=29(0.00288)` FAIL (`q0..q3 = 7,5,8,9`)
+  - `w8_lm` / `bf16_lm`: identical misses `21 / 14 / 29` (LM head is NOT the cause of misses; W4g64 B1 head is safe for top-1!).
+  - `fp32_gdn`: `25(0.00166) / 16(0.00357) / 26(0.00287)` FAIL; `no_sage`: `22 / 18 / 23` FAIL; `bf16_attn`: `17 / 18 / 22` FAIL.
+  - `w8_qkv_mid16`: `22 / 18 / 18` FAIL; `w8_qkv_ends4`: `23 / 11 / 22` FAIL; `w8_qkv`: `22 / 17(0.00228) / 14(0.00193)` FAIL (`s1` 17/16).
+  - `w8_dn`: `22 / 16(0.00310) / 19(0.00241)` FAIL.
+  - **`w8_qkv_ends8`**: `dev=22(0.00160)`, `s1=15(0.00241)`, `s2=10(0.00204)` **PASS**.
+  - **`w8_qkv_dn`**: `dev=22(0.00156)`, **`s1=15(0.00177)`**, **`s2=8(0.00149)`** **PASS** (within 0.0005 KL of full `bf16_proj_bf16lm` `19(0.00126)/13(0.00119)/9(0.00100)`!).
+  - `w8_qkv_dn_nosage`: `22(0.00156)/14(0.00182)/14(0.00150)`; `w8_qkv_dn_bf16attn`: `17(0.00145)/11(0.00169)/12(0.00142)`; `w8_qkv_dn_fp32gdn`: `24(0.00157)/13(0.00181)/14(0.00149)`.
+- **Prefill profile milestone (`experiments/results/stage32/prof_b8t4096.json`):**
+  - `8x4096x0` total `1127.079 ms`: **W8A8 GEMMs = `755.301 ms` (`67.0%`)** (`w8a8_gemm` 39.5%, `w8a8_mlp_gu_fused` 27.5%), `gdn_prefill` `132.963 ms` (11.8%), `sage_attn` `106.447 ms` (9.4%), `conv1d` `86.992 ms` (7.7%), `rmsnorm` `34.270 ms` (3.0%). Well above the 45% threshold -> will explore per-row INT8 and middle-layer FP8 after B1/batched-head/W6/L2 steps!
+- **Step 1 + Step 3 (B1) milestone (`w8qd_w4_gate.json`, `w8qe8_w4_gate.json`, `w8qd_w4_u6m_gate.json`, `*_pairs.json`) — COMPLETE:**
+  - `w8qd_w4` (W8 QKV+dn all 24L + W4g64 B1 head cap 512): **7/7 PASS**! `dev=22(0.001633)`, `b1_stress=15(0.002241)`, **`b1_stress_2=8(0.001902)` (99.22%)**, `s32=41/38/45/33`. Paired `1x4096x32`: `126.808 -> 129.946 ms` (+3.14 ms / +2.47% vs failing Stage 31).
+  - `w8qe8_w4` (W8 QKV+dn edges 0–7 & 16–23 + W4g64 B1 head cap 512): **7/7 PASS**! `dev=22(0.001663)`, `b1_stress=15(0.002872)`, **`b1_stress_2=10(0.002444)` (99.02%)**, `s32=41/38/45/33`. Paired `1x4096x32`: `126.125 -> 126.525 ms` (+0.40 ms / +0.32%, 2/4 wins vs failing Stage 31).
+  - `w8qd_w4_u6m` (+ W6g64 up layers 4–19 preserving gate W8): `b1_stress_2` jumped `8 -> 16` misses (`98.44%`, 0 margin!) and KL `0.001902 -> 0.002414`; unfused `1x4096x32` `126.886 -> 128.644 ms` (+1.76 ms). **REJECT `w6_up` mid16** due to 0-miss margin on `b1_stress_2`.
+- **Step 2 & Step 5 microbenchmark milestones (`batched_lm_bench.json`, `prefill_gemm_bench.json`, `int_mm_bench.json`) — COMPLETE:**
+  - Batched LM `B=32`: `w8a16=1.550 ms`, `w5g64=1.093 ms` (**1.42×**), **`w4g64=0.879 ms`** (**1.76×**).
+  - Batched LM `B=64`: `w8a8=1.622 ms`, **`w5g64=1.191 ms`** (**1.36×**, `rel_l2=0.047`), **`w4g64=1.121 ms`** (**1.45×**, `rel_l2=0.096`).
+  - Prefill `M=32768`: **FP8 rejected** (24–37% slower than `i8_row` in Triton; `_scaled_mm` 2.5–3.0× slower).
+  - L2-chunked `torch._int_mm` + epilogue (`int_mm_bench.json`): `M=32768 1024x3584` **`5.201 -> 4.030 ms` (1.29×)**; `5120x1024` **`7.862 -> 6.693 ms` (1.17×)**; `2048x2048` **`5.201 -> 4.899 ms`**; `M=4096 1024x3584` **`0.604 -> 0.524 ms` (1.15×)**; `M=32768 7168x1024` Triton `i8_row_128` **`11.397 -> 10.311 ms` (1.11×)**.
+- **Step 2 E2E milestone (`w8qd_w4_lm5b*`, `w8qd_w4_lm4b*`) — COMPLETE:**
+  - `w8qd_w4_lm5b` (`W5`, m=12, cap=512): **7/7 PASS** (`s32` misses identical `41/38/45/33`, KL `0.00170–0.00172`), `64x1024x32` `391.00 -> 391.18 ms` (2/4, rerank overhead ate W5 gain).
+  - **`w8qd_w4_lm4b` (`W4`, m=16, cap=512)**: **7/7 PASS** (`dev=22/0.00186`, `s1=15/0.00224`, `s2=8/0.00190`, `s32=41/38/45/33`, KL `0.00211–0.00215`), **`64x1024x32`: `391.45 -> 385.99 ms` (-5.46 ms, 4/4 wins!!)**.
+  - `w8qd_w4_lm5b_c256_m75` (`W5`, m=7.5, cap=256): **7/7 PASS** (`s32` KL `0.00185–0.00188`), `64x1024x32` `391.07 -> 389.20 ms` (-1.87 ms, 3/4).
+  - **`w8qd_w4_lm4b_c256_m12` (`W4`, m=12, cap=256)**: **7/7 PASS** (`s32=41/38/45/33`, KL `0.00249–0.00255`), **`64x1024x32`: `391.29 -> 384.74 ms` (-6.55 ms, 4/4 wins!!)**.
+- **Step 4 & B64 profile & g128 tuning milestone (`ab_w8qd_w4_vs_w8qd_w4_l2.json`, `tune_g128.json`) — COMPLETE:**
+  - **PTX `createpolicy.fractional.L2::evict_last` on GDN state + `conv_state` (`w8qd_w4_l2`)**: direct paired `1x4096x32` **`129.269 -> 128.370 ms` (`-0.899 ms`, `1.0070×`, 6/6 wins!!)**, bit-exact 7/7 PASS!
+  - `64x1024` single-step profile: `gdn_mega_win32_b64_fp12` `3.577 ms` (29.1%, 77% peak BW), `attn_decode_splitkv` `2.769 ms` (22.5%, 76% peak BW), `w8a8_g128` `2.388 ms`, `mlp_gu_fused` `1.367 ms`, `w4g64_a8g64` `1.110 ms` (vs `w8a8` `1.832 ms` = `-0.722 ms`), `rh_s1/s1b/s2` `0.724 ms` (vs `rerank_fast` `0.265 ms` on 24 MB L2).
+  - Exact group-128 tile tune (`tune_g128.json`): `M=32768 2048x2048` **`(128,64,4,3) 6.163 ms -> (64,128,4,3) 5.283 ms` (`1.167×`, `-21 ms` across 24 layers, zero accuracy change!)**.
+- **Combined Stage 32 milestone (`s32_cand_gate.json`, `s32_cand_d6b_gate.json`, `ab_base_vs_s32_cand.json`, `ab_s32_cand_vs_s32_cand_d6b.json`) — COMPLETE:**
+  - **`s32_cand`** (`w8qd` + `W4g64` B1 & B32/B64 `cap=512, m=16` + PTX `L2::evict_last` + g128 tile tune): **7/7 PASS** (`dev=22/0.00186`, `s1=15/0.00224`, **`s2=8/0.00190` = 99.22%**, `s32=41/38/45/33`, KL `0.00211–0.00215`).
+    - `1x4096x32`: `125.965 -> 128.731 ms` (`+2.766 ms`, `0/6`, cost of fixing `b1_stress_2` 29 -> 8).
+    - **`32x256x32`**: **`245.279 -> 227.619 ms` (`-17.659 ms`, `1.0776×`, `6/6` wins!)**
+    - **`64x1024x32`**: **`390.913 -> 385.713 ms` (`-5.200 ms`, `1.0135×`, `6/6` wins!)**
+    - `1x4096x0`: `148.678 -> 144.972 ms` (`-3.706 ms`, 2/4); `8x512x0`: `133.840 -> 133.398 ms` (`-0.442 ms`, 2/4); `8x4096x0`: `1141.827 -> 1154.100 ms` (`+12.273 ms`, 1/4, suspect `ADD_RES=True` tile regression or thermal).
+  - **`s32_cand_d6b`** (+ batched W6g64 down layers 4–19): **REJECTED** — FAILED `s32_1234` (54 misses, 98.24%) & `s32_2025` (52 misses, 98.31%), AND regressed `32x256x32` `+25.2 ms` (0/6) and `64x1024x32` `+61.6 ms` (0/6).
+- **Tile verification & edge-8 candidate milestone (`s32_cand_e8_nt_gate.json`, `ab_s32_cand_nt_vs_s32_cand.json`, `ab_base_vs_s32_cand_e8_nt.json`) — COMPLETE:**
+  - `s32_cand_nt` (`qg_tune=False`) beat `s32_cand` (`qg_tune=True`) on `8x4096x0`: `1107.728` vs `1113.180 ms` (`0/4` wins for `qg_tune`) -> **REJECT `qg_tune`**, keep `quant_gemm.py` untouched!
+  - **`s32_cand_e8_nt`** (W8 edges 0–7 & 16–23 + W4g64 B1 & B32/B64 `cap=512, m=16` + PTX `L2::evict_last`): **7/7 PASS** (`dev=22/0.00189`, `s1=15/0.00287`, **`s2=10/0.00244` = 99.02%**, `s32=41/38/45/33`, KL `0.00211–0.00215`), AND **beats Stage 31 `base` 18/18 paired decode rounds:**
+    - `1x4096x32`: `126.680 -> 126.099 ms` (**`-0.580 ms`, `1.0046×`, 6/6 wins**)
+    - `32x256x32`: `245.030 -> 227.527 ms` (**`-17.503 ms`, `1.0769×`, 6/6 wins**)
+    - `64x1024x32`: `390.921 -> 385.433 ms` (**`-5.488 ms`, `1.0142×`, 6/6 wins**)
+- **Local checkpoint milestone (`s32_cand_nt_gate.json`, `eval_s32_cand_e8_nt.json`) — COMPLETE:**
+  - `s32_cand_nt`: **7/7 PASS** (`dev=22/0.00186`, `s1=15/0.00224`, `s2=8/0.00190`, `s32=41/38/45/33`, KL `0.00211–0.00215`).
+  - `test_cap31.py`: **8/8 PASS**.
+  - `evaluate.py --share-weights` on `s32_cand_e8_nt`: **58/58 kernel cases PASS**, `dev=22/1712` (`0.9871`, KL `1.89e-3`), `prefill_b1_t4096=141.22 ms (6.70x)`, `prefill_b8_t512=132.90 ms (7.05x)`, `decode_b1_ctx512=3.83 ms (4.63x, base=17.63 ms)`, **`decode_b32_ctx256=6.97 ms (6.71x)`** -> **`6.19x` geomean** (vs Stage 31 `5.8828x`).
+- **Single Modal L40S session milestone (`l40s_stage32.json`, `ap-eRGSJ2ihVT7dHL01v1tB8d`, `374.7 s`, zero errors, strictly `NVIDIA L40S`, NOT L4) — COMPLETE:**
+  - Env: `NVIDIA L40S` (142 SMs, 45.5 GiB, 96 MB L2, CC 8.9, `torch 2.14.0+cu130`, `CUDA 13.0`, `triton 3.8.0`).
+  - **7-Group Gate (`torch 2.14.0`):**
+    - `base` (Stage 31): **FAIL 3/7** (`dev=20`, **`b1_stress=21/1024 (97.95%) FAIL`**, **`b1_stress_2=19/1024 (98.14%) FAIL`**, **`s32_810=50/3072 (98.37%) FAIL`**, `1234=39`, `2025=45`, `31415=37`).
+    - `s32_cand_e8_nt`: **FAIL 1/7** (`dev=21`, `b1_stress=14 (0.00292)`, `b1_stress_2=16 (0.00243)`, **`s32_810=50 (0.00212) FAIL`**, `1234=39`, `2025=45`, `31415=37`).
+    - **`s32_cand_nt` (W8 all 24L)**: **FAIL 1/7** (`dev=20 (0.00184)`, **`b1_stress=13 (0.00227)`**, **`b1_stress_2=13 (0.00188)`**, **`s32_810=50 (0.00212) FAIL`**, `1234=39`, `2025=45`, `31415=37`).
+  - Note: `s32_810 = 50/3072` (`98.37%`) is identical across `base` and both Stage 32 candidates (0 extra misses from W4g64 batched LM head across all 12,288 `s32` positions!).
+  - **Paired L40S (`base` vs `s32_cand_nt`):** `1x4096x0` `32.14->32.14` (`1.0000x`), `8x512x0` `22.48->22.64` (`0.9927x`), `8x4096x0` `197.99->197.97` (`1.0001x`), `1x4096x32` `42.16->43.08` (`0.9786x`, +0.92 ms), **`32x256x32` `87.12->84.86` (`1.0266x`, 5/5)**, **`64x1024x32` `127.14->124.60` (`1.0204x`, 5/5)**.
+  - **Full `evaluate.py` (private weights, 58/58 kernels PASS):** `base` `7.9012x`, `s32_cand_e8_nt` `7.8888x`, `s32_cand_nt` `7.8525x`.
+- **Status:** HELD BACK / EXPERIMENTAL (NOT release-ready) — `s32_cand_nt` reverted out of canonical `ada-lab/my_submission/` back to frozen Stage 31 (`090a69d`) in a follow-up commit; Stage 32 candidate preserved at commit `04dde2d` on local branch `perf/stage32-l40s-experimental` (`git archive 04dde2d:my_submission`).
+- **Why held back:** Both Stage 32 candidates (`s32_cand_nt`, `s32_cand_e8_nt`) failed the hard `>= 98.40%` per-group gate on `s32_810` (`50/3072 = 98.37%`) on Modal `NVIDIA L40S` (`torch 2.14.0+cu130`). Stage 31 (`090a69d`) fallback **also** fails the new 7-group gate (local `b1_stress_2 = 29/1024 = 97.17%`; L40S `b1_stress = 21/1024 = 97.95%`, `b1_stress_2 = 19/1024 = 98.14%`, `s32_810 = 50/3072 = 98.37%`). **Neither Stage 31 nor Stage 32 is release-ready.**
+- **Historical local checkpoint of experimental `s32_cand_nt` (`my_submission_final.json`, RTX 4050, `--share-weights`, commit `04dde2d`):** 58/58 kernel cases PASS (`conv1d_pre 26.27x`, `conv1d_dec 4.24x`, `gdn_pre 15.17x`, `gdn_dec 5.02x`, `gated_rms 6.69x`), `dev=22/1712` (`98.71%`, KL `1.86e-3`), `b1_stress=15/1024` (`98.54%`, KL `2.24e-3`), `b1_stress_2=8/1024` (`99.22%`, KL `1.90e-3`), `s32=41/38/45/33`, E2E **`6.16x`** (`d32=7.04 ms / 6.63x`). `test_cap31.py`: 8/8 PASS.
+- **Final report:** `experiments/STAGE32_REPORT.md` (marked experimental / held back).
+

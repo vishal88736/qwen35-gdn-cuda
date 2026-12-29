@@ -25,6 +25,28 @@ __device__ __forceinline__ float warp_sum(float v) {
     return v;
 }
 
+// Warps own disjoint value columns for large batches. Small batches
+// benefit from contiguous 128-byte accesses across eight float4 lanes.
+template<bool Independent>
+__device__ __forceinline__ float4 reduce_rows(float4 x, float4 (*scratch)[8]) {
+    if constexpr (Independent) {
+        // Preserve the original pairings of the sixteen key row groups.
+        x = add4(x, shfl_xor4(x, 4));
+        x = add4(x, shfl_xor4(x, 2));
+        x = add4(x, shfl_xor4(x, 8));
+        return add4(x, shfl_xor4(x, 16));
+    } else {
+        const int v = threadIdx.x & 7;
+        x = add4(x, shfl_xor4(x, 16));
+        x = add4(x, shfl_xor4(x, 8));
+        if ((threadIdx.x & 31) < 8) scratch[threadIdx.x >> 5][v] = x;
+        __syncthreads();
+        return add4(add4(scratch[0][v], scratch[1][v]),
+                    add4(scratch[2][v], scratch[3][v]));
+    }
+}
+
+template<bool Independent>
 __global__ void gdn_decode_kernel(
     const __nv_bfloat16* __restrict__ qkv,     // [B, 6144]
     const __nv_bfloat16* __restrict__ a_in,    // [B, 16]
@@ -91,10 +113,9 @@ __global__ void gdn_decode_kernel(
     const float decay = s_decay;
     const float beta = s_beta;
 
-    // 2. Map 128 threads -> 16 row-groups (ky) x 8 float4 lanes (vx) over 32 cols
-    const int vx = lane & 7;                   // 0..7
-    const int ky = tid >> 3;                   // 0..15
-    const int v_col = v_tile * 32 + vx * 4;    // 4-float aligned column offset
+    const int vx = Independent ? warp_id * 2 + (lane & 1) : (lane & 7);
+    const int ky = Independent ? lane >> 1 : tid >> 3;
+    const int v_col = v_tile * 32 + vx * 4;
 
     float* S_head = state + bh * (D * D);
     float4 rS[8];
@@ -118,18 +139,7 @@ __global__ void gdn_decode_kernel(
         kv_part.w = fmaf(s.w, kk, kv_part.w);
     }
 
-    // Reduce kv_part across 16 row-groups (in-warp xor 16 & 8, then 4 warps via smem)
-    kv_part = add4(kv_part, shfl_xor4(kv_part, 16));
-    kv_part = add4(kv_part, shfl_xor4(kv_part, 8));
-    if (lane < 8) {
-        s_red[warp_id][vx] = kv_part;
-    }
-    __syncthreads();
-
-    float4 kv_tot = add4(
-        add4(s_red[0][vx], s_red[1][vx]),
-        add4(s_red[2][vx], s_red[3][vx])
-    );
+    const float4 kv_tot = reduce_rows<Independent>(kv_part, s_red);
 
     // Load 4 bf16 values of v via single 64-bit load (uint2)
     const uint2 v_packed = *reinterpret_cast<const uint2*>(qkv + v_base_all + v_col);
@@ -165,26 +175,15 @@ __global__ void gdn_decode_kernel(
         o_part.w = fmaf(s.w, qq, o_part.w);
     }
 
-    // Reduce o_part across 16 row-groups
-    o_part = add4(o_part, shfl_xor4(o_part, 16));
-    o_part = add4(o_part, shfl_xor4(o_part, 8));
-    __syncthreads(); // ensure all warps finished reading s_red from kv step
-    if (lane < 8) {
-        s_red[warp_id][vx] = o_part;
-    }
-    __syncthreads();
-
-    if (tid < 8) {
-        const float4 o_tot = add4(
-            add4(s_red[0][tid], s_red[1][tid]),
-            add4(s_red[2][tid], s_red[3][tid])
-        );
+    if constexpr (!Independent) __syncthreads(); // scratch is reused
+    const float4 o_tot = reduce_rows<Independent>(o_part, s_red);
+    if (Independent ? lane < 2 : tid < 8) {
         uint2 o_packed;
         const __nv_bfloat162 o01 = __floats2bfloat162_rn(o_tot.x, o_tot.y);
         const __nv_bfloat162 o23 = __floats2bfloat162_rn(o_tot.z, o_tot.w);
         o_packed.x = *reinterpret_cast<const unsigned int*>(&o01);
         o_packed.y = *reinterpret_cast<const unsigned int*>(&o23);
-        *reinterpret_cast<uint2*>(out + bh * D + v_tile * 32 + tid * 4) = o_packed;
+        *reinterpret_cast<uint2*>(out + bh * D + v_col) = o_packed;
     }
 }
 
@@ -204,7 +203,8 @@ extern "C" int gdn_decode_launch(
     if (B <= 0) return 0;
     dim3 grid(B * 16 * 4);
     dim3 block(128);
-    gdn_decode_kernel<<<grid, block, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
+    auto kernel = B >= 64 ? gdn_decode_kernel<true> : gdn_decode_kernel<false>;
+    kernel<<<grid, block, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
         reinterpret_cast<const __nv_bfloat16*>(qkv),
         reinterpret_cast<const __nv_bfloat16*>(a_in),
         reinterpret_cast<const __nv_bfloat16*>(b_in),

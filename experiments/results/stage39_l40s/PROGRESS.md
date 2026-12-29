@@ -1,0 +1,33 @@
+# Stage 39 L40S Progress
+
+- **Status:** **COMPLETE** (1 paid Modal `NVIDIA L40S` session, zero relaunch, `errors={}`, `runner_returncode=0`, wall time **`557.4 s`**).
+- **Modal App:** `ap-m47oIWQ6S6EUM2rI5wOGV9` (`gdn-stage39-l40s-once`, `gpu="L40S"`, `timeout=1200`, `retries=0`, single `.remote()` call, stopped cleanly after completion).
+- **Builds used:** `experiments/.build/s39_cloud/` (`s39_base`, `s39_pre`, `s39_gate`, `s39_state`, `s39_comb`) built by `experiments/build_s39_cloud.py` (`manifest.json`) from exact Stage 38 `s38_base` (Stage 37 combined baseline). Old `gdn_decode.cu` (`02539fc9e4a9`) kept across all 5; proven Stage 38 `gdn_prefill.py` (`6b314c00176a`) in all 4 new candidates.
+- **Preflight (host-only, zero GPU/model/compilation/tests):**
+  - Clean upload inspection + `CAND_IGNORE` (excludes `.build`, `__pycache__`, `*.so`, `*.json`, `*.pt`, `*.log`, `*.pdf`, `docs`, `.env*`, `*.pem`, `*.key`, `*.toml`).
+  - `modal app list`: no active apps, no prior Stage 39 launch (`modal 1.7.1`).
+- **Remote execution milestones:**
+  - `[1/5]` Full official `evaluate.py` (58/58 kernels + dev E2E): **`s39_base` PASS (`9.0102x`, `dev=20/1712`)**, **`s39_comb` PASS (`9.0488x`, `dev=18/1712`, `gdn_prefill` `17.82x -> 21.18x`)**.
+  - `[2/5]` 7-group accuracy gate (`top1 >= 0.984`, `KL <= 0.005`) across all 5 variants:
+    - `s39_base`: **PASS** (7/7)
+    - `s39_pre`: **FAIL** (`b1_stress = 17/1024 = 0.983398`)
+    - `s39_gate`: **PASS** (7/7, identical to `s39_base`)
+    - `s39_state`: **PASS** (7/7, razor-thin `s32_810 = 49/3072 = 0.984049`, `+0.000049`)
+    - `s39_comb`: **FAIL** (`b1_stress = 17/1024 = 0.983398`, from `s39_pre`)
+  - `[3/5]` Paired interleaved E2E timing vs `s39_base` (5 comp + `8x4096x0`, `64x1024x32`, `1x64x32`, plus `32x256x40`/`64x256x40` for `gate`/`state`/`comb`):
+    - **`s39_gate`**: **`64x1024x32` `1.0145x` (`5/0/0`, `-1.768 ms`)**, **`64x256x40` `1.0159x` (`4/0/0`, `-2.109 ms`)**; `B < 64` neutral.
+    - **`s39_pre`**: **`8x512x0` `0.9225x` (`0/0/5`, `+1.704 ms`)**, **`8x4096x0` `0.9523x` (`0/0/4`, `+9.720 ms`)**.
+    - **`s39_state`**: **`32x256x32` `0.9729x` (`0/0/5`)**, **`64x1024x32` `0.9664x` (`0/0/5`)**, **`32x256x40` `0.9695x` (`0/0/4`)**, **`64x256x40` `0.9594x` (`0/0/4`)**.
+    - **`s39_comb`**: **`8x512x0` `0.9284x`**, **`8x4096x0` `0.9496x`**, **`32x256x32` `0.9671x`**, **`64x1024x32` `0.9817x`**, **`32x256x40` `0.9694x`**, **`64x256x40` `0.9740x`**.
+  - `[4/5]` Long-context, `B>=64` 40-step, `odd65`, `Win16` merge-boundary & new-path micro checks: **DONE**.
+    - `64x64+40`: `s39_base/pre` `33/2624`, `s39_gate` `41/2624`, `s39_state` `44/2624` (`0.983232`), `s39_comb` `42/2624` (`0.983994`).
+    - `odd65` vs `s39_base`: `s39_gate` `35/2665`, `s39_state` `34/2665`, `s39_comb` `34/2665`.
+    - `s39_pre` micro: `1x512` `1.5763x` (`21/0/0`), `8x512` `0.7273x` (`0/0/21`), `4x2048` `0.8810x`, `8x4096` `0.7531x`, `64x512` `0.7500x`; `T=511` took `T<512` fallback, `T=513` exercised `splitv` odd-`T`.
+    - `s39_gate` micro: 10/10 finite, QKVZ + guard fallbacks bitwise exact, `M64` `1.1923x`, `M128` `1.2692x`, `M256` `1.2593x` (all `41/0/0`).
+  - `[5/5]` Winning Stage 38 `gdn_prefill.py` verification (`PART1_SHAPES`): `64x512` **`1.4074x` (`21/0/0`, `bw=True`)**, `1x16384` **`1.3466x` (`21/0/0`, `bw=True`)**.
+- **Artifacts:**
+  - Report: `experiments/STAGE39_L40S.md`
+  - Raw JSON: `experiments/results/stage39_l40s/l40s_stage39.json`
+  - Live log: `experiments/results/stage39_l40s/modal_l40s.log`
+  - Progress log: `experiments/results/stage39_l40s/runner_progress.log`
+- **Promotion:** **None** (no L4 projections, `my_submission/` and prior files untouched).

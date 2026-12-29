@@ -1,0 +1,6 @@
+ Function tile8_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __half *, __nv_bfloat16 *, int, int, int):
+  REG:48 STACK:0 SHARED:1328 LOCAL:0 CONSTANT[0]:420 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function tile4_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __half *, __nv_bfloat16 *, int, int, int):
+  REG:64 STACK:0 SHARED:1584 LOCAL:0 CONSTANT[0]:420 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function tile2_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __half *, __nv_bfloat16 *, int, int, int):
+  REG:94 STACK:0 SHARED:2096 LOCAL:0 CONSTANT[0]:420 TEXTURE:0 SURFACE:0 SAMPLER:0

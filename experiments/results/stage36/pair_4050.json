@@ -1,0 +1,445 @@
+{
+  "env": {
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "sms": 20,
+    "vram_mb": 5821.8,
+    "l2_mb": 24.0,
+    "torch": "2.16.0+cu132",
+    "cuda": "13.2",
+    "alloc_conf": "expandable_segments:True"
+  },
+  "pairs": {
+    "s34_ref_vs_s36_b1_stream": {
+      "shapes": {
+        "1x4096x32": {
+          "mode": "both_resident",
+          "base_med_ms": 126.1824,
+          "base_mad_ms": 0.2878,
+          "cand_med_ms": 126.7507,
+          "cand_mad_ms": 0.2263,
+          "delta_ms": 0.5683,
+          "speedup": 0.99552,
+          "wins": 1,
+          "reps": 7,
+          "base_times_ms": [
+            125.8074,
+            125.8947,
+            126.1824,
+            126.1896,
+            126.0707,
+            126.8009,
+            127.2945
+          ],
+          "cand_times_ms": [
+            126.3022,
+            126.8982,
+            126.7507,
+            126.3523,
+            126.2674,
+            126.9115,
+            126.977
+          ]
+        },
+        "1x4096x0": {
+          "mode": "both_resident",
+          "base_med_ms": 136.2668,
+          "base_mad_ms": 0.3011,
+          "cand_med_ms": 136.2186,
+          "cand_mad_ms": 0.3049,
+          "delta_ms": -0.0481,
+          "speedup": 1.00035,
+          "wins": 4,
+          "reps": 7,
+          "base_times_ms": [
+            137.6564,
+            135.0961,
+            136.2668,
+            136.8931,
+            135.9657,
+            136.2073,
+            136.3853
+          ],
+          "cand_times_ms": [
+            134.6688,
+            136.4447,
+            136.2625,
+            135.6554,
+            136.5236,
+            136.2186,
+            135.8476
+          ]
+        },
+        "8x512x0": {
+          "mode": "both_resident",
+          "base_med_ms": 126.2508,
+          "base_mad_ms": 0.2516,
+          "cand_med_ms": 125.897,
+          "cand_mad_ms": 0.1007,
+          "delta_ms": -0.3537,
+          "speedup": 1.00281,
+          "wins": 4,
+          "reps": 7,
+          "base_times_ms": [
+            125.8536,
+            126.6082,
+            126.3585,
+            125.9991,
+            125.8588,
+            126.2508,
+            126.4036
+          ],
+          "cand_times_ms": [
+            125.9027,
+            125.7288,
+            125.7429,
+            125.8353,
+            125.9977,
+            126.2787,
+            125.897
+          ]
+        },
+        "32x256x32": {
+          "mode": "both_resident",
+          "base_med_ms": 230.5236,
+          "base_mad_ms": 0.1062,
+          "cand_med_ms": 230.5106,
+          "cand_mad_ms": 0.0675,
+          "delta_ms": -0.013,
+          "speedup": 1.00006,
+          "wins": 4,
+          "reps": 7,
+          "base_times_ms": [
+            231.5479,
+            230.4174,
+            230.5106,
+            230.4091,
+            230.5236,
+            230.6508,
+            230.6089
+          ],
+          "cand_times_ms": [
+            230.101,
+            230.5781,
+            230.4461,
+            230.4205,
+            230.748,
+            230.5106,
+            230.5393
+          ]
+        }
+      },
+      "geomean_scored": 0.99956,
+      "geomean_all": 0.99968,
+      "n_scored": 3
+    },
+    "s34_ref_vs_s36_no_h3584": {
+      "shapes": {
+        "1x4096x0": {
+          "mode": "both_resident",
+          "base_med_ms": 138.8595,
+          "base_mad_ms": 0.7878,
+          "cand_med_ms": 137.0988,
+          "cand_mad_ms": 0.959,
+          "delta_ms": -1.7607,
+          "speedup": 1.01284,
+          "wins": 6,
+          "reps": 7,
+          "base_times_ms": [
+            135.4629,
+            139.6173,
+            138.8964,
+            136.4697,
+            136.5639,
+            139.6473,
+            138.8595
+          ],
+          "cand_times_ms": [
+            134.3796,
+            137.9185,
+            137.4801,
+            135.5582,
+            137.0988,
+            138.0579,
+            135.9785
+          ]
+        },
+        "8x512x0": {
+          "mode": "both_resident",
+          "base_med_ms": 127.7706,
+          "base_mad_ms": 0.8033,
+          "cand_med_ms": 127.362,
+          "cand_mad_ms": 0.5644,
+          "delta_ms": -0.4085,
+          "speedup": 1.00321,
+          "wins": 6,
+          "reps": 7,
+          "base_times_ms": [
+            131.296,
+            126.9673,
+            127.5054,
+            128.9492,
+            129.5483,
+            127.4389,
+            127.7706
+          ],
+          "cand_times_ms": [
+            129.5463,
+            127.3313,
+            126.7669,
+            127.5382,
+            128.1279,
+            127.362,
+            126.7976
+          ]
+        },
+        "8x4096x0": {
+          "mode": "reload_interleaved",
+          "base_med_ms": 1104.4802,
+          "base_mad_ms": 15.0507,
+          "cand_med_ms": 1091.316,
+          "cand_mad_ms": 23.2076,
+          "delta_ms": -13.1642,
+          "speedup": 1.01206,
+          "wins": 3,
+          "reps": 3,
+          "base_times_ms": [
+            1119.5309,
+            1104.4802,
+            1087.5156
+          ],
+          "cand_times_ms": [
+            1114.5237,
+            1091.316,
+            1066.6427
+          ]
+        }
+      },
+      "geomean_scored": 1.00936,
+      "geomean_all": 1.00936,
+      "n_scored": 3
+    },
+    "s34_ref_vs_s36_win16": {
+      "shapes": {
+        "32x256x32": {
+          "mode": "both_resident",
+          "base_med_ms": 232.9252,
+          "base_mad_ms": 0.1188,
+          "cand_med_ms": 228.1185,
+          "cand_mad_ms": 0.2294,
+          "delta_ms": -4.8067,
+          "speedup": 1.02107,
+          "wins": 7,
+          "reps": 7,
+          "base_times_ms": [
+            236.5173,
+            234.1773,
+            232.9252,
+            232.8903,
+            232.8064,
+            232.5187,
+            232.9723
+          ],
+          "cand_times_ms": [
+            230.0508,
+            228.8937,
+            228.1185,
+            227.6833,
+            227.8891,
+            227.9424,
+            228.1513
+          ]
+        },
+        "64x1024x32": {
+          "mode": "reload_interleaved",
+          "base_med_ms": 384.5437,
+          "base_mad_ms": 0.0727,
+          "cand_med_ms": 376.9528,
+          "cand_mad_ms": 0.2345,
+          "delta_ms": -7.5909,
+          "speedup": 1.02014,
+          "wins": 3,
+          "reps": 3,
+          "base_times_ms": [
+            384.6165,
+            384.2762,
+            384.5437
+          ],
+          "cand_times_ms": [
+            377.3686,
+            376.7183,
+            376.9528
+          ]
+        }
+      },
+      "geomean_scored": 1.02014,
+      "geomean_all": 1.0206,
+      "n_scored": 1
+    },
+    "s34_ref_vs_s36_comb": {
+      "shapes": {
+        "1x4096x0": {
+          "mode": "both_resident",
+          "base_med_ms": 135.1854,
+          "base_mad_ms": 0.8181,
+          "cand_med_ms": 133.8038,
+          "cand_mad_ms": 0.4575,
+          "delta_ms": -1.3816,
+          "speedup": 1.01033,
+          "wins": 7,
+          "reps": 7,
+          "base_times_ms": [
+            134.4922,
+            138.3773,
+            136.9231,
+            134.3673,
+            134.5813,
+            137.3739,
+            135.1854
+          ],
+          "cand_times_ms": [
+            133.2768,
+            135.3628,
+            133.8038,
+            133.3463,
+            133.5204,
+            136.5187,
+            134.168
+          ]
+        },
+        "8x512x0": {
+          "mode": "both_resident",
+          "base_med_ms": 127.3244,
+          "base_mad_ms": 1.0015,
+          "cand_med_ms": 125.6434,
+          "cand_mad_ms": 0.2196,
+          "delta_ms": -1.6811,
+          "speedup": 1.01338,
+          "wins": 7,
+          "reps": 7,
+          "base_times_ms": [
+            128.4239,
+            126.3229,
+            126.8694,
+            127.9603,
+            128.3758,
+            127.3244,
+            126.3104
+          ],
+          "cand_times_ms": [
+            126.6121,
+            125.8629,
+            125.1292,
+            125.8383,
+            125.6434,
+            125.6274,
+            125.2469
+          ]
+        },
+        "8x4096x0": {
+          "mode": "reload_interleaved",
+          "base_med_ms": 1102.9126,
+          "base_mad_ms": 7.7377,
+          "cand_med_ms": 1088.6113,
+          "cand_mad_ms": 3.541,
+          "delta_ms": -14.3013,
+          "speedup": 1.01314,
+          "wins": 3,
+          "reps": 3,
+          "base_times_ms": [
+            1125.5245,
+            1102.9126,
+            1095.1749
+          ],
+          "cand_times_ms": [
+            1069.0538,
+            1088.6113,
+            1092.1523
+          ]
+        },
+        "1x4096x32": {
+          "mode": "both_resident",
+          "base_med_ms": 125.2301,
+          "base_mad_ms": 0.0429,
+          "cand_med_ms": 126.1773,
+          "cand_mad_ms": 0.0727,
+          "delta_ms": 0.9472,
+          "speedup": 0.99249,
+          "wins": 0,
+          "reps": 7,
+          "base_times_ms": [
+            125.5608,
+            125.2198,
+            125.0918,
+            125.273,
+            125.2721,
+            125.141,
+            125.2301
+          ],
+          "cand_times_ms": [
+            126.5029,
+            126.3032,
+            126.1046,
+            126.1864,
+            126.1363,
+            126.1773,
+            126.0984
+          ]
+        },
+        "32x256x32": {
+          "mode": "both_resident",
+          "base_med_ms": 233.5068,
+          "base_mad_ms": 0.3799,
+          "cand_med_ms": 230.1962,
+          "cand_mad_ms": 1.5729,
+          "delta_ms": -3.3106,
+          "speedup": 1.01438,
+          "wins": 7,
+          "reps": 7,
+          "base_times_ms": [
+            233.1269,
+            233.7321,
+            233.2262,
+            235.6326,
+            240.0891,
+            232.9116,
+            233.5068
+          ],
+          "cand_times_ms": [
+            228.2045,
+            228.2516,
+            230.6825,
+            230.571,
+            233.9871,
+            230.1962,
+            228.6234
+          ]
+        },
+        "64x1024x32": {
+          "mode": "reload_interleaved",
+          "base_med_ms": 384.6574,
+          "base_mad_ms": 0.0686,
+          "cand_med_ms": 376.4716,
+          "cand_mad_ms": 0.1762,
+          "delta_ms": -8.1859,
+          "speedup": 1.02174,
+          "wins": 3,
+          "reps": 3,
+          "base_times_ms": [
+            384.726,
+            384.6574,
+            384.397
+          ],
+          "cand_times_ms": [
+            376.2953,
+            376.4716,
+            377.3008
+          ]
+        }
+      },
+      "geomean_scored": 1.01017,
+      "geomean_all": 1.01087,
+      "n_scored": 5
+    }
+  },
+  "wall_seconds": 310.4
+}

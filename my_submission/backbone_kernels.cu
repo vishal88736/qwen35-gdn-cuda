@@ -1684,7 +1684,6 @@ __global__ void lm_rerank_exact_kernel(
     __shared__ int s_ncand;
     __shared__ int s_cands[LM_MAX_CANDS];
     __shared__ alignas(16) __nv_bfloat16 sx[1024];
-    __shared__ float s_red[4];
 
     if (tid < LM_CHUNKS) {
         float m = chunk_max[b * LM_CHUNKS + tid];
@@ -1742,31 +1741,29 @@ __global__ void lm_rerank_exact_kernel(
     if (nc > LM_MAX_CANDS) nc = LM_MAX_CANDS;
     if (nc == 0) return;
 
-    // Cooperative coalesced 128-thread dot product for each candidate row.
-    for (int ci = 0; ci < nc; ++ci) {
+    // Eight independent candidate rows per CTA. Each warp computes the
+    // same four 256-element partial sums in the original reduction order.
+    for (int ci = warp_id; ci < nc; ci += 8) {
         const int col = s_cands[ci];
-        if (tid < 128) {
-            const bf16x8 wv = *reinterpret_cast<const bf16x8*>(embed + (int64_t)col * 1024 + tid * 8);
-            const bf16x8 xv = *reinterpret_cast<const bf16x8*>(sx + tid * 8);
-            const __nv_bfloat162* w2 = reinterpret_cast<const __nv_bfloat162*>(wv.v);
-            const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+        float total = 0.0f;
+        #pragma unroll
+        for (int group = 0; group < 4; ++group) {
+            const int offset = (group * 32 + lane) * 8;
+            const bf16x8 wv = *reinterpret_cast<const bf16x8*>(embed + (int64_t)col * 1024 + offset);
+            const bf16x8 xv = *reinterpret_cast<const bf16x8*>(sx + offset);
+            const auto* w2 = reinterpret_cast<const __nv_bfloat162*>(wv.v);
+            const auto* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
             float part = 0.0f;
             #pragma unroll
             for (int i = 0; i < 4; ++i) {
-                float2 fw = __bfloat1622float2(w2[i]);
-                float2 fx = __bfloat1622float2(x2[i]);
+                const float2 fw = __bfloat1622float2(w2[i]);
+                const float2 fx = __bfloat1622float2(x2[i]);
                 part = fmaf(fw.x, fx.x, part);
                 part = fmaf(fw.y, fx.y, part);
             }
-            part = warp_sum(part);
-            if (lane == 0) s_red[warp_id] = part;
+            total += warp_sum(part);
         }
-        __syncthreads();
-        if (tid == 0) {
-            const float dot = s_red[0] + s_red[1] + s_red[2] + s_red[3];
-            row[col] = __float2bfloat16_rn(dot);
-        }
-        __syncthreads();
+        if (lane == 0) row[col] = __float2bfloat16_rn(total);
     }
 }
 
@@ -2689,7 +2686,7 @@ __global__ void fwht_1024_copy_kernel(
     *reinterpret_cast<bf16x4*>(x_rot + (int64_t)b * 1024 + col) = float4_to_bf16x4(f);
 }
 
-template <int BM, int WARPS_PER_BLK>
+template <int BM, int WARPS_PER_BLK, bool FUSE_BA = false>
 __global__ void w6a16_g128_lm_gemv_kernel(
     const __nv_bfloat16* __restrict__ x_rot,  // [B, 1024]
     const uint8_t* __restrict__ w_lo4,        // [V, 512]
@@ -2697,20 +2694,46 @@ __global__ void w6a16_g128_lm_gemv_kernel(
     const __half* __restrict__ w_sc,          // [V, 8]
     __nv_bfloat16* __restrict__ out,          // [B, V]
     int B,
-    int V
+    int V,
+    const __nv_bfloat16* w_ba = nullptr,
+    __nv_bfloat16* out_ba = nullptr
 ) {
     const int warp_id = threadIdx.x >> 5;
     const int lane = threadIdx.x & 31;
     const int n = blockIdx.x * WARPS_PER_BLK + warp_id;
+    // The final eight CTAs compute the 32 unquantized scalar gate rows.
+    if constexpr (FUSE_BA) {
+        if (n >= V) {
+            const int gate = n - V;
+            float sum = 0.0f;
+            #pragma unroll
+            for (int k = lane * 8; k < 1024; k += 256) {
+                const bf16x8 w = *reinterpret_cast<const bf16x8*>(w_ba + gate * 1024 + k);
+                const bf16x8 x = *reinterpret_cast<const bf16x8*>(x_rot + k);
+                const auto* wp = reinterpret_cast<const __nv_bfloat162*>(w.v);
+                const auto* xp = reinterpret_cast<const __nv_bfloat162*>(x.v);
+                #pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    const float2 wf = __bfloat1622float2(wp[j]);
+                    const float2 xf = __bfloat1622float2(xp[j]);
+                    sum = fmaf(wf.x, xf.x, sum);
+                    sum = fmaf(wf.y, xf.y, sum);
+                }
+            }
+            sum = warp_sum(sum);
+            if (lane == 0) out_ba[gate] = __float2bfloat16_rn(sum);
+            return;
+        }
+    }
     if (n >= V) return;
 
     const int b0 = blockIdx.y * BM;
     const int valid_b = (b0 + BM <= B) ? BM : (B - b0);
     const int k = lane * 32;
 
-    const uint4 lo_v = *reinterpret_cast<const uint4*>(w_lo4 + (int64_t)n * 512 + lane * 16);
-    const uint2 hi_v = *reinterpret_cast<const uint2*>(w_hi2 + (int64_t)n * 256 + lane * 8);
-    const float sc = __half2float(w_sc[(int64_t)n * 8 + (lane >> 2)]);
+    const uint4 lo_v = __ldcs(reinterpret_cast<const uint4*>(w_lo4 + (int64_t)n * 512 + lane * 16));
+    const uint2 hi_v = __ldcs(reinterpret_cast<const uint2*>(w_hi2 + (int64_t)n * 256 + lane * 8));
+    const float sc = __half2float(__ldcs(w_sc + (int64_t)n * 8 + (lane >> 2)));
     const uint8_t* lo_b = reinterpret_cast<const uint8_t*>(&lo_v);
     const uint8_t* hi_b = reinterpret_cast<const uint8_t*>(&hi_v);
 
@@ -2736,8 +2759,8 @@ __global__ void w6a16_g128_lm_gemv_kernel(
         if (valid_b == BM) {
             #pragma unroll
             for (int m = 0; m < BM; ++m) {
-                const bf16x8 xv = *reinterpret_cast<const bf16x8*>(x_rot + (int64_t)(b0 + m) * 1024 + k + c * 8);
-                const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+                const uint4 xu_ = __ldg(reinterpret_cast<const uint4*>(x_rot + (int64_t)(b0 + m) * 1024 + k + c * 8));
+                const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(&xu_);
                 float dot = 0.0f;
                 #pragma unroll
                 for (int i = 0; i < 4; ++i) {
@@ -2749,8 +2772,8 @@ __global__ void w6a16_g128_lm_gemv_kernel(
             }
         } else {
             for (int m = 0; m < valid_b; ++m) {
-                const bf16x8 xv = *reinterpret_cast<const bf16x8*>(x_rot + (int64_t)(b0 + m) * 1024 + k + c * 8);
-                const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+                const uint4 xu_ = __ldg(reinterpret_cast<const uint4*>(x_rot + (int64_t)(b0 + m) * 1024 + k + c * 8));
+                const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(&xu_);
                 float dot = 0.0f;
                 #pragma unroll
                 for (int i = 0; i < 4; ++i) {
@@ -2780,6 +2803,20 @@ extern "C" int fwht_1024_copy_launch(const void* x_in, void* x_rot, int B, void*
         reinterpret_cast<const __nv_bfloat16*>(x_in),
         reinterpret_cast<__nv_bfloat16*>(x_rot)
     );
+    return static_cast<int>(cudaGetLastError());
+}
+
+extern "C" int w6_qkvz_ba_launch(
+    const void* x, const void* lo, const void* hi, const void* sc, const void* ba,
+    void* out, void* gates, void* stream
+) {
+    constexpr int rows = 8192;
+    w6a16_g128_lm_gemv_kernel<1, 4, true>
+        <<<(rows + 32) / 4, 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
+            static_cast<const __nv_bfloat16*>(x), static_cast<const uint8_t*>(lo),
+            static_cast<const uint8_t*>(hi), static_cast<const __half*>(sc),
+            static_cast<__nv_bfloat16*>(out), 1, rows,
+            static_cast<const __nv_bfloat16*>(ba), static_cast<__nv_bfloat16*>(gates));
     return static_cast<int>(cudaGetLastError());
 }
 
@@ -3038,6 +3075,19 @@ __global__ void gdn_mega_win32_b64_kernel(
             }
         }
         fwht_128_halfwarp(vals);
+        // A null scale destination selects the W8A16 projection path.
+        // Store the rotated values once, without an INT8 round trip.
+        if (out_sc == nullptr) {
+            if (ky == 0) {
+                bf16x8 yv;
+                auto* yp = reinterpret_cast<__nv_bfloat162*>(yv.v);
+                #pragma unroll
+                for (int i = 0; i < 4; ++i)
+                    yp[i] = __floats2bfloat162_rn(vals[2*i], vals[2*i+1]);
+                reinterpret_cast<bf16x8*>(out_q)[(bh * D + v_col) / 8] = yv;
+            }
+            return;
+        }
         float amax = 0.0f;
         #pragma unroll
         for (int i = 0; i < 8; ++i) amax = fmaxf(amax, fabsf(vals[i]));

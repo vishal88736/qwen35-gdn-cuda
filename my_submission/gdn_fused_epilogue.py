@@ -22,7 +22,7 @@ def make_h64_sign_bf16(device: torch.device, dtype: torch.dtype = torch.bfloat16
 
 
 def should_use_fused_gdn_q8(B: int, T: int, device: torch.device) -> bool:
-    return T >= 64 and (B * 16 >= _get_num_sms(device) * 2)
+    return T >= 512 or (T >= 64 and (B * 16 >= _get_num_sms(device) * 2))
 
 
 @triton.jit
@@ -160,7 +160,14 @@ def gdn_prefill_fused_gated_q8(
 ) -> None:
     """Fused GDN prefill -> GatedRMSNorm -> H_128 -> INT8 g128 (zero [B,T,2048] BF16 round-trip)."""
     B, T, _ = qkv.shape
-    H, D, BT = 16, 128, 16
+    H = 16
+    D = 128
+    # When B*H <= num_sms (1 CTA/SM regardless), BT=32 w8 s3 (93.3 KB smem, 4 spills)
+    # cuts sequential chunk steps in half and beats BT=16 w4 s2 by ~1.20x on B=1,T=4096.
+    if B * H <= _get_num_sms(qkv.device):
+        BT, kkt_nw, scan_nw, scan_ns = 32, 2, 8, 3
+    else:
+        BT, kkt_nw, scan_nw, scan_ns = 16, 1, 4, 2
     NT = triton.cdiv(T, BT)
     n_chunks = B * H * NT
 
@@ -175,12 +182,17 @@ def gdn_prefill_fused_gated_q8(
         qkv.stride(0), qkv.stride(1),
         a.stride(0), a.stride(1),
         H=H, D=D, BT=BT,
-        num_warps=1, num_stages=2,
+        num_warps=kkt_nw, num_stages=2,
     )
 
-    err = _solve_lib.solve_tril_16_bf16_launch(ptr(A), ctypes.c_int64(n_chunks), stream())
-    if err != 0:
-        raise RuntimeError(f"solve_tril_16_bf16_launch failed with CUDA error {err}")
+    if BT == 32:
+        err = _solve_lib.solve_tril_32_bf16_launch(ptr(A), ctypes.c_int64(n_chunks), stream())
+        if err != 0:
+            raise RuntimeError(f"solve_tril_32_bf16_launch failed with CUDA error {err}")
+    else:
+        err = _solve_lib.solve_tril_16_bf16_launch(ptr(A), ctypes.c_int64(n_chunks), stream())
+        if err != 0:
+            raise RuntimeError(f"solve_tril_16_bf16_launch failed with CUDA error {err}")
 
     pk_stride_t = gdn_packed.stride(0)
     oq_stride_t = out_q.stride(0)
@@ -196,5 +208,5 @@ def gdn_prefill_fused_gated_q8(
         T * os_stride_t, os_stride_t,
         z_off=z_off, eps=eps,
         H=H, D=D, BT=BT, BV=64,
-        num_warps=4, num_stages=2,
+        num_warps=scan_nw, num_stages=scan_ns,
     )

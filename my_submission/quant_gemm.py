@@ -184,8 +184,9 @@ def w8a8_g128_mlp_swiglu_h128_q8(
     M, K = a_q.shape
     N = wg_q.shape[0]
     if M <= 64:
-        # 56 CTAs (vs 28) at M=64, N=3584 with 0 spills — saturates 58-SM L4 and beats 64x128 on 4050.
-        BM, BN, nw, ns = 32, 128, 4, 2
+        BM, BN, nw, ns = 64, 128, 8, 2
+    elif M <= 8192:
+        BM, BN, nw, ns = 64, 128, 8, 3
     else:
         BM, BN, nw, ns = 64, 128, 8, 2
     grid = (triton.cdiv(M, BM) * triton.cdiv(N, BN),)
@@ -239,15 +240,63 @@ def _w8a16_g128_gemm_kernel(
     )
 
 
+
+@triton.jit
+def _w8a16_g128_rowmaj_kernel(
+    x_ptr, w_ptr, ws_ptr, out_ptr,
+    M, N, K,
+    stride_xm, stride_xk,
+    stride_wn, stride_wk,
+    stride_wsn, stride_wsk,
+    stride_om, stride_on,
+    BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
+):
+    pid_n = tl.program_id(0)
+    pid_m = tl.program_id(1)
+    offs_m = pid_m * BM + tl.arange(0, BM)
+    offs_n = pid_n * BN + tl.arange(0, BN)
+    offs_k = tl.arange(0, BK)
+    mask_m = offs_m < M
+    mask_n = offs_n < N
+    acc = tl.zeros((BM, BN), dtype=tl.float32)
+    n_k = K // BK
+    for kg in range(0, n_k):
+        k_offs = kg * BK + offs_k
+        x = tl.load(x_ptr + offs_m[:, None] * stride_xm + k_offs[None, :] * stride_xk, mask=mask_m[:, None], other=0.0)
+        w = tl.load(w_ptr + offs_n[:, None] * stride_wn + k_offs[None, :] * stride_wk, mask=mask_n[:, None], other=0)
+        ws = tl.load(ws_ptr + offs_n * stride_wsn + kg * stride_wsk, mask=mask_n, other=0.0)
+        w_bf = (w.to(tl.float32) * ws[:, None]).to(tl.bfloat16)
+        acc += tl.dot(x, tl.trans(w_bf), out_dtype=tl.float32)
+    tl.store(
+        out_ptr + offs_m[:, None] * stride_om + offs_n[None, :] * stride_on,
+        acc.to(tl.bfloat16),
+        mask=mask_m[:, None] & mask_n[None, :],
+    )
+
+
 def w8a16_g128_gemm(x: torch.Tensor, w_q: torch.Tensor, w_sc: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
     """Compute out [M, N] bf16 = x @ dequant(w_q, w_sc)^T using BF16 Tensor Cores (CUDA-Graph safe)."""
     M, K = x.shape
     N = w_q.shape[0]
+    if 16 < M <= 32 and (K % 128 == 0):
+        BM, BN, nw, ns = 32, 64, 4, 3
+        grid = (triton.cdiv(N, BN), triton.cdiv(M, BM))
+        _w8a16_g128_rowmaj_kernel[grid](
+            x, w_q, w_sc, out,
+            M, N, K,
+            x.stride(0), x.stride(1),
+            w_q.stride(0), w_q.stride(1),
+            w_sc.stride(0), w_sc.stride(1),
+            out.stride(0), out.stride(1),
+            BM=BM, BN=BN, BK=128,
+            num_warps=nw, num_stages=ns,
+        )
+        return out
     if N > 65536:
         if M >= 64:
             BM, BN, nw, ns = 64, 64, 8, 3
         else:
-            BM, BN, nw, ns = (16 if M <= 16 else 32), 32, 4, 3
+            BM, BN, nw, ns = (16 if M <= 16 else 32), 64, 4, 3
     elif M >= 64 and K == 1024 and N >= 8192:
         BM, BN, nw, ns = 64, 64, 4, 2
     elif M >= 64:

@@ -389,13 +389,13 @@ def _profile_with_events(bb_mod, vocab: int, fn, label: str, graph_ms: float | N
     orig_sdpa = F.scaled_dot_product_attention
     orig_mm = torch.mm
 
-    def w_w8a8(a_q, a_sc, b_q, b_sc, out):
+    def w_w8a8(a_q, a_sc, b_q, b_sc, out, **kwargs):
         bkt = "lm_head_gemm" if b_q.shape[0] == vocab else "gemm_w8a8_body"
-        return rec(bkt, orig_w8a8, a_q, a_sc, b_q, b_sc, out)
+        return rec(bkt, orig_w8a8, a_q, a_sc, b_q, b_sc, out, **kwargs)
 
-    def w_w8a16(x, w_q, w_sc, out):
+    def w_w8a16(x, w_q, w_sc, out, **kwargs):
         bkt = "lm_head_gemm" if w_q.shape[0] == vocab else "gemm_w8a16_body"
-        return rec(bkt, orig_w8a16, x, w_q, w_sc, out)
+        return rec(bkt, orig_w8a16, x, w_q, w_sc, out, **kwargs)
 
     def w_gdn_pf(*args, **kwargs):
         return rec("gdn_prefill", orig_gdn_pf, *args, **kwargs)

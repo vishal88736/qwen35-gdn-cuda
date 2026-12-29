@@ -1,0 +1,77 @@
+diff --git i/my_submission/backbone.py w/my_submission/backbone.py
+index e2c5ff3..d33188d 100644
+--- i/my_submission/backbone.py
++++ w/my_submission/backbone.py
+@@ -361 +361 @@ class Backbone:
+-        # Use W=32 window-unrolled read-only FP16 S0 at B>=64 (-33% S0 HBM, higher accuracy);
++        # Use W=32 window-unrolled read-only FP16 S0 at B>=32 (-33% S0 HBM, higher accuracy);
+@@ -363 +363 @@ class Backbone:
+-        if B >= 64:
++        if B >= 32:
+@@ -391,4 +391,4 @@ class Backbone:
+-        self.lm_act_q = torch.empty((B, d.hidden), device=dev, dtype=torch.int8) if B >= 64 else None
+-        self.lm_act_sc = torch.empty((B, d.hidden // 128), device=dev, dtype=torch.float32) if B >= 64 else None
+-        self.d_act_q_flat = torch.empty((B * d.intermediate,), device=dev, dtype=torch.int8) if B >= 64 else None
+-        self.d_act_sc_flat = torch.empty((B * (d.intermediate // 128),), device=dev, dtype=torch.float32) if B >= 64 else None
++        self.lm_act_q = torch.empty((B, d.hidden), device=dev, dtype=torch.int8) if B >= 32 else None
++        self.lm_act_sc = torch.empty((B, d.hidden // 128), device=dev, dtype=torch.float32) if B >= 32 else None
++        self.d_act_q_flat = torch.empty((B * d.intermediate,), device=dev, dtype=torch.int8) if B >= 32 else None
++        self.d_act_sc_flat = torch.empty((B * (d.intermediate // 128),), device=dev, dtype=torch.float32) if B >= 32 else None
+@@ -636 +636 @@ class Backbone:
+-        if B >= 64:
++        if B >= 32:
+@@ -648 +648 @@ class Backbone:
+-            lm_margin = 2.5
++            lm_margin = 5.5
+@@ -694 +694 @@ class Backbone:
+-        use_w8a8 = B >= 64
++        use_w8a8 = B >= 32
+@@ -882 +882 @@ class Backbone:
+-        if B >= 64:
++        if B >= 32:
+@@ -894 +894 @@ class Backbone:
+-            lm_margin = 2.5
++            lm_margin = 5.5
+diff --git i/my_submission/backbone_kernels.cu w/my_submission/backbone_kernels.cu
+index cf11790..76b5eb1 100644
+--- i/my_submission/backbone_kernels.cu
++++ w/my_submission/backbone_kernels.cu
+@@ -1687 +1686,0 @@ __global__ void lm_rerank_exact_kernel(
+-    __shared__ float s_red[4];
+@@ -1745,2 +1744,3 @@ __global__ void lm_rerank_exact_kernel(
+-    // Cooperative coalesced 128-thread dot product for each candidate row.
+-    for (int ci = 0; ci < nc; ++ci) {
++    // Eight independent candidate rows per CTA. Each warp computes the
++    // same four 256-element partial sums in the original reduction order.
++    for (int ci = warp_id; ci < nc; ci += 8) {
+@@ -1748,5 +1748,8 @@ __global__ void lm_rerank_exact_kernel(
+-        if (tid < 128) {
+-            const bf16x8 wv = *reinterpret_cast<const bf16x8*>(embed + (int64_t)col * 1024 + tid * 8);
+-            const bf16x8 xv = *reinterpret_cast<const bf16x8*>(sx + tid * 8);
+-            const __nv_bfloat162* w2 = reinterpret_cast<const __nv_bfloat162*>(wv.v);
+-            const __nv_bfloat162* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
++        float total = 0.0f;
++        #pragma unroll
++        for (int group = 0; group < 4; ++group) {
++            const int offset = (group * 32 + lane) * 8;
++            const bf16x8 wv = *reinterpret_cast<const bf16x8*>(embed + (int64_t)col * 1024 + offset);
++            const bf16x8 xv = *reinterpret_cast<const bf16x8*>(sx + offset);
++            const auto* w2 = reinterpret_cast<const __nv_bfloat162*>(wv.v);
++            const auto* x2 = reinterpret_cast<const __nv_bfloat162*>(xv.v);
+@@ -1756,2 +1759,2 @@ __global__ void lm_rerank_exact_kernel(
+-                float2 fw = __bfloat1622float2(w2[i]);
+-                float2 fx = __bfloat1622float2(x2[i]);
++                const float2 fw = __bfloat1622float2(w2[i]);
++                const float2 fx = __bfloat1622float2(x2[i]);
+@@ -1761,2 +1764 @@ __global__ void lm_rerank_exact_kernel(
+-            part = warp_sum(part);
+-            if (lane == 0) s_red[warp_id] = part;
++            total += warp_sum(part);
+@@ -1764,6 +1766 @@ __global__ void lm_rerank_exact_kernel(
+-        __syncthreads();
+-        if (tid == 0) {
+-            const float dot = s_red[0] + s_red[1] + s_red[2] + s_red[3];
+-            row[col] = __float2bfloat16_rn(dot);
+-        }
+-        __syncthreads();
++        if (lane == 0) row[col] = __float2bfloat16_rn(total);
