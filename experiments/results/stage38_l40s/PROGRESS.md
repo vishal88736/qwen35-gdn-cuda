@@ -1,0 +1,24 @@
+# Stage 38 Modal L40S Progress
+
+- **Status:** **COMPLETE** (1 paid Modal `NVIDIA L40S` session, zero relaunch, `errors={}`, `runner_returncode=0`, wall time **`483.3 s`**).
+- **Modal App:** `ap-5eK6YqAcMRXbXnX3OCNrk5` (`gdn-stage38-l40s-once`, `gpu="L40S"`, `timeout=1200`, `retries=0`, stopped cleanly after completion).
+- **Builds used:** `experiments/.build/s38_cloud/` (`s38_base`, `s38_win16`, `s38_comb`, `s38_gdn`) built by `experiments/build_s38_cloud.py` (`manifest.json`) from exact Stage 37 `s37_comb`.
+- **Preflight (host-only, zero GPU/model/compilation/tests):**
+  - `py_compile`: `build_s38_cloud.py`, `modal_s38_l40s.py`, `l40s_s38_runner.py` OK.
+  - Static Stage 35/37/38 audit invariants + manifest SHA-256 checks: PASS on all 4 variants.
+  - `modal.is_local() == True` and `False` import checks: PASS (`modal 1.7.1`).
+  - Pre-launch `modal app list`: no active apps, no prior Stage 38 launch.
+- **Remote execution milestones:**
+  - `[1/5]` Full official `evaluate.py` (private weights, 58/58 kernels + dev E2E): **`s38_base` PASS (`104.7 s`)**, **`s38_comb` PASS (`83.7 s`)** (`gdn_prefill` `17.88x -> 21.26x`; dev E2E identical `20/1712`, `KL=0.002053`).
+  - `[2/5]` Part 1 `PART1_SHAPES` (10/10 shapes both `s38_base` & `s38_gdn` + 3 odd-`T` checks) + paired interleaved GDN timing (all 9 shapes bitwise equal): **DONE**.
+    - `gdn_prefill` wins: `64x512` **`1.4105x` (`25/0/0`)**, `1x16384` **`1.3435x` (`25/0/0`)**, `1x4096` **`1.2152x` (`25/0/0`)**, `4x2048` `1.0125x` (`19/1/5`).
+    - `gdn_decode` (`WARPS=8`, `B>=64`): `512` `1.0040x` (`35/0/6`), **`64` regression `0.9871x` (`1/0/40`)**, `256` `1.0011x` (`19/5/17`).
+  - `[3/5]` 7-group accuracy gate (`top1 >= 0.984`, `KL <= 0.005`): **`s38_base` PASS**, **`s38_gdn` PASS**; **`s38_win16` FAIL**, **`s38_comb` FAIL** (`s32_810 = 50/3072 = 0.983724`, `-0.000276` below `0.984`).
+  - `[4/5]` Paired interleaved E2E (5 scored + 2 dev shapes; `base vs win16`, `base vs comb`, `base vs gdn`): **DONE**. `win16`/`comb` win `5/5` on `32x256x32` (`1.0089x`/`1.0155x`) and `64x1024x32` (`1.0190x`/`1.0183x`); `base vs gdn` neutral (`0.9991x–1.0043x`).
+  - `[5/5]` Long-context & batched `>32` parity + merge-boundary breakdown (`k=0..15` exact match, divergence after first flush `k>=16`: `+6` misses `k=16..31`, `+4` `k=32..95` on `s32_*`) + `32x256x40`/`64x256x40` paired decode timing (`win16`: `1.0090x`/`1.0193x`, `comb`: `1.0095x`/`1.0185x`, all `4/0/0`): **DONE**.
+- **Artifacts:**
+  - Report: `experiments/STAGE38_L40S.md`
+  - Raw JSON: `experiments/results/stage38_l40s/l40s_stage38.json`
+  - Live log: `experiments/results/stage38_l40s/modal_l40s.log`
+  - Progress log: `experiments/results/stage38_l40s/runner_progress.log`
+- **Promotion:** **None** (no L4 projections, `my_submission/` untouched).
