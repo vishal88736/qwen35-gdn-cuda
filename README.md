@@ -32,19 +32,21 @@ The evaluator loads [solution.py](my_submission/solution.py). Keep the entire [m
 
 ## Run the evaluator
 
-Use Linux with a CUDA-enabled PyTorch installation, Triton and `nvcc`. Run from the repository root.
+Use Linux with CUDA-enabled PyTorch, Triton and `nvcc`. Run from the repository root. Both checks load the model. If you already have a local snapshot, set `GDN_MODEL_PATH` to its directory and skip the download.
 
 ```bash
 python -m pip install -r requirements.txt
-python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
 ```
 
-For the full run, set `GDN_MODEL_PATH` to an existing checkpoint directory or download the weights once with the first command below.
+Run a quick check first, then the full evaluation.
 
 ```bash
-python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
+python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
 python evaluate.py my_submission --out /tmp/qwen-eval.json
 ```
+
+In the full JSON report, check `passed` for all five entries under `kernels` and for `e2e.correctness`. The model must return finite logits, reach at least 98% tie-aware top-1 agreement and keep mean KL divergence at or below 0.01.
 
 The target is the 24 GB NVIDIA L4. Performance and peak memory on that GPU still need validation.
 
