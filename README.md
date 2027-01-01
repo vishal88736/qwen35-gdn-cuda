@@ -1,92 +1,99 @@
-# qwen35-gdn-cuda
+# Qwen3.5-0.8B on a single GPU
 
-Custom **CUDA C++** and **Triton** kernels plus an end-to-end quantized inference backbone for **`Qwen/Qwen3.5-0.8B`** (18 Gated DeltaNet layers + 6 full-attention GQA layers).
+[**Read the research paper (PDF)**](docs/Qwen-GDN-Research.pdf) · [Submission source](my_submission/) · [Kernel results](experiments/STAGE38_L40S.md) · [Full-model results](experiments/STAGE37_L40S.md) · [Run the evaluator](#run-the-evaluator)
 
-Achieves **`5.47x` end-to-end geometric mean speedup** (and up to **`26.02x` on `conv1d_prefill`**, **`15.31x` on `gdn_prefill`**, **`6.64x` on `gated_rmsnorm`**, **`4.95x` on `gdn_decode`**, **`4.37x` on `conv1d_decode`**) on an RTX 4050 Laptop GPU (6 GB VRAM, `sm_89`) while preserving **`0.9871` dev / `0.9886` combined (3,248-pos) / `0.9888` B=64 (2,048-pos) tie-aware top-1 agreement** and **`1.72e-03` dev / `1.73e-03` combined mean KL divergence** against the exact BF16 reference.
+We optimized the [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) text model for the IICPC Gated DeltaNet Kernel Challenge using CUDA C++, Triton and PyTorch. We kept all 24 layers and returned scores for every vocabulary entry.
 
----
+On an **NVIDIA L40S**, one 4,096-token prompt took **24.83 ms** in our fastest recorded development build and **227.45 ms** in the PyTorch reference. The geometric mean across four development workloads was **9.8092×**. The competition GPU is a **24 GB NVIDIA L4**. Its speed, memory headroom and hidden-set results remain unverified.
 
-## Architecture Highlights
+> **Which code produced that result?** The measured build is `s37_base`, a copy of `s35_gemm128`. [Rebuild it below](#reproduce-the-research-build). The [submission folder](my_submission/) contains the earlier Stage 31 checkpoint. Its [score.json](my_submission/score.json) and one-page PDFs are historical. The 5.47× figure in those files belongs to Stage 14 on an RTX 4050.
 
-### Part 1 — Standalone Kernels (`my_submission/`)
-- **`conv1d_prefill` / `conv1d_decode` (`elem_conv_kernels.cu`):** Vectorized BF16 causal depthwise Conv1D (`K=4`) + SiLU with zero-transpose `[B, T, C]` native layout, register sliding window (prefill, 54 regs, 0 B smem, bit-exact state), and 128-bit `bf16x8` in-place shift-left state update (decode, 22 regs, 0 B smem, bit-exact state).
-- **`gated_rmsnorm` (`elem_conv_kernels.cu`):** Single-pass half-warp (`16 lanes x 8 elems = D=128`) fused RMSNorm + SiLU output gate with 0 B shared memory, 0 barriers, and unconditional warp shuffles (39 regs, 0 spills).
-- **`gdn_decode` (`gdn_decode.cu`):** Single-launch fused L2-norm, softplus/decay, delta update, and output projection with `Dv`-contiguous `float4` coalesced access, `v_tile` split (`B*16*4` CTAs), and register-resident `rS[8]` state tile (65 regs, 1,584 B smem, 0 spills).
-- **`gdn_prefill` (`gdn_prefill.py`, `solve_tril.cu`):** 3-stage adaptive chunkwise WY Gated DeltaNet (`BT=32, ns=2` when `BV=64, T>=512, B*16*2>=2*SMs`; else `BT=64, ns=1`): Triton base-2 log-domain KKT builder, CUDA C++ bank-conflict-free shared-memory `64x64`/`32x32` triangular inverter (`solve_tril.cu`, 40 regs, 20,864 B smem, 0 spills), and SM-aware Triton state scan (`BV=32` / `BV=64`) with `acc=` dot fusion.
+## Architecture
 
-### Part 2 — End-to-End Backbone (`my_submission/backbone.py`, `backbone_kernels.cu`, `gdn_fused_epilogue.py`, `quant_gemm.py`, `sage_attn.py`)
-- **Non-mutating quantized weight store:** Direct reference to `embed_tokens.weight` (no 509 MB clone). Block-128 Sylvester Walsh-Hadamard rotation (`H_128`) folded offline into symmetric `W8g128` body weights; zero-smem/zero-HBM register butterfly FWHT-128 fused into producer norms/gates. GDN scalar gates (`in_proj_b`, `in_proj_a`) remain exact BF16.
-- **Exact coarse-to-fine LM head:** `W6g128` (4+2 split) rotated LM GEMV for `B <= 2` (`margin=2.5`), `W8g128` for `B > 2` (`margin=1.0`), reranked against unrotated `embed_tokens.weight` (1-pass smem-cached `lm_rerank_bf16_1pass` for `B >= 8`).
-- **Fused prefill, epilogue fusion & SageAttention2:** Zero-copy aliased scratch buffers, `ADD_RES` bit-exact BF16-rounded residual-add epilogue in `w8a8_g128_gemm` (eliminates `res_tmp` and 47 `add_rmsnorm` writes), Backbone-only `gdn_prefill_fused_gated_q8` (`BT=16, BV=64` 2-half head CTA, 33.6 KB smem = 2 CTAs/SM, Sylvester `H_64` decomposition of `H_128`, eliminates 134 MB `o_gdn` round-trip and saves 304 MB peak VRAM at `8x4096`), fused `w8a8_g128_mlp_swiglu_h128_q8`, and deterministic fused `attn_prep_prefill_sage_kernel<16>` + `attn_sage_reduce_kv_stats_kernel` feeding SageAttention2 (INT8 `QK^T` + FP8 E4M3 `PV`, `K`-smoothing, `V_IS_AMAX` fast path).
-- **Small-batch (`B <= 4`) & large-batch (`B >= 64`) GDN decode:** Fused single-launch `w8g128_qkvz_ba_a16_kernel` (`B <= 4`, 48/56 regs, 0 spills, bit-exact 0.0, `-18` launches/step, `1.04–1.16x`); streaming `__ldcs` per-group-scaled `w8g128_gemm_a16` (`WARPS=8`, 48 regs at `B=1`, 180.1 GB/s, 0 spills); 3-stage head-local `gdn_mega_fp16_b1_kernel` (128 threads, 165 regs, 5,928 B smem, 0 spills) fusing Conv1D+SiLU, in-place FP16 GDN, GatedRMSNorm, and FWHT-128 for `B <= 4` (`-36` launches/step, `1.15x` cold-L2); and 4-stage `gdn_mega_win32_b64_kernel` (72 regs, 10,428 B smem, 0 spills) fusing Conv1D+SiLU, `W=32` read-only FP16 `S0` GDN, BF16-rounded GatedRMSNorm, FWHT-128, and INT8 g128 quant with streaming `__ldcs`/`__stcs` cache hints + single persistent-256 `gdn_win32_flush_all18` flush kernel for `B >= 64`.
-- **INT8 KV cache & Split-KV FlashDecoding:** Group-64 symmetric INT8 KV cache decoded via `attn_decode_splitkv_stage1_q8_kernel<TILE>` with hardware `__dp4a` `Q.K`, exact `__byte_perm` FP32-magic `V` unpacking, streaming `__ldcs` loads, and `TILE=16` (`B >= 32`, 56 regs) / `TILE=8` (`B < 32`, 48 regs) dispatch with SM-aware `num_splits` and CUDA Graph capture (zero host-device syncs).
+The model reads the prompt once, then processes one new token per sequence at each decode step. Three Gated DeltaNet layers update compact memories. The fourth layer looks back at individual tokens through full attention. Every layer includes a residual connection and a feed-forward network (MLP).
 
----
-
-## Benchmarks (RTX 4050 Laptop GPU, 20 SMs, `sm_89`)
-
-### Part 1 — Standalone Kernels (`evaluate.py --share-weights --quick`)
-
-| Kernel | Correctness | Geomean Speedup |
-| :--- | :---: | :---: |
-| `conv1d_prefill` | 10/10 PASS | **26.02x** |
-| `conv1d_decode` | 11/11 PASS | **4.37x** |
-| `gdn_prefill` | 10/10 PASS | **15.31x** |
-| `gdn_decode` | 11/11 PASS | **4.95x** |
-| `gated_rmsnorm` | 16/16 PASS | **6.64x** |
-
-### Part 2 — End-to-End Scenarios
-
-| Scenario | Baseline (ms) | Submission (ms) | Speedup | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| `prefill_b1_t4096` | 949.42 | **146.46** | **6.51x** | `evaluate.py` |
-| `prefill_b8_t512` | 932.97 | **130.47** | **7.14x** | `evaluate.py` |
-| `decode_b1_ctx512` | 16.51 | **4.29** | **3.85x** | `evaluate.py` |
-| `decode_b32_ctx256` | 46.34 | **9.29** | **4.99x** | `evaluate.py` |
-| **Geomean (4 scenarios)** | — | — | **5.47x** | `dev` top-1 **0.9871**, KL **1.72e-03** |
-| `prefill_b8_t4096` | — | **1147.62** | — | Standalone probe (3,199 MB alloc) |
-| `decode_b1_ctx4096` (32 steps) | — | **141.78** (`4.43/step`) | — | Standalone probe (1,467 MB alloc) |
-| `decode_b64_ctx1024` (32 steps) | — | **415.80** (`12.99/step`) | — | Standalone probe (2,978 MB alloc) |
-
-### Accuracy Verification
-- `dev_test_set.json` (1,712 pos): **0.9871** tie-aware top-1 (`22` misses, strict `0.9766`), KL mean **`1.72e-03`**
-- `eval_tokens.json` OOS (1,536 pos): **0.9902** tie-aware top-1 (`15` misses, strict `0.9792`), KL mean **`1.74e-03`**
-- Combined (3,248 pos): **0.9886** tie-aware top-1 (`37` misses), KL mean **`1.73e-03`**
-- Long-context `B=1, T=4096, D=32`: **1.0000** (`0/32` misses), KL mean **`8.66e-07`**
-- Large-batch `B=64, T=256, D=32` (2,048 pos): **0.9888** (`23` misses), KL mean **`1.98e-03`**
-
----
-
-## Repository Layout
-
-- `my_submission/` — Final CUDA C++ / Triton kernels, quantized `Backbone`, and `docs/*.pdf` (6 one-page technical sheets)
-- `gdnbench/` — Reference model, reference ops, CUDA build helper, and timing/correctness harness
-- `evaluate.py`, `profile_slots.py` — Evaluation and profiling CLIs
-- `local_4050_probe.py`, `l4_scoring_probe.py`, `modal_eval.py` — Extended shape/accuracy probes and Modal L4 runner
-- `build_docs.py` — Reproducible Tectonic generator for the 6 one-page PDFs in `my_submission/docs/`
-- `data/`, `examples/`, `submission_template/` — Evaluation token sets and starter examples
-
----
-
-## Quick Start
-
-```bash
-pip install -r requirements.txt
-
-# Evaluate Part 1 kernels + Part 2 end-to-end (quick mode)
-python evaluate.py my_submission --share-weights --quick
-
-# Run standalone extended-shape and long-context probe (fits in 6 GB VRAM)
-python local_4050_probe.py my_submission --out local_4050_probe_final.json
-
-# Run on Modal NVIDIA L4
-modal run modal_eval.py --mode eval --args "my_submission --quick"
-modal run modal_eval.py --mode probe
-
-# Regenerate all 6 one-page technical PDFs (requires tectonic + pdfinfo)
-python build_docs.py
+```mermaid
+flowchart TD
+    A["Prompt or new token"] --> B["Embedding • 1,024 values"]
+    subgraph Group["Repeat this group six times"]
+      direction TB
+      C["Three GDN layers in sequence<br/>Convolution → state update → gate → MLP"]
+      D["One full-attention layer<br/>Causal attention → gate → MLP"]
+      C --> D
+    end
+    B --> C
+    C <--> E["Fixed memory per GDN layer<br/>Four samples and a 128 × 128 state per head"]
+    D <--> F["Growing memory per attention layer<br/>INT8 key and value cache"]
+    D --> G["After all 24 layers<br/>Normalize and score 248,320 tokens"]
+    G --> H["Rescore selected rows with BF16 weights<br/>Return the complete logit vector"]
+    classDef gdn fill:#DCF2EB,color:#124B43,stroke:#398879
+    classDef att fill:#E5EDF8,color:#173752,stroke:#6189B4
+    class C,E gdn
+    class D,F att
 ```
 
-## Attribution
+**Prefill** prepares chunks in parallel, then carries the recurrent state forward in order. **Decode** reuses those states and the attention cache. The standalone GDN kernels keep FP32 state. The backbone uses FP16 at smaller batches and a 12-bit checkpoint with 32 pending updates at larger batches.
 
-All custom CUDA C++ kernels, Triton kernels, and backbone orchestration inside `my_submission/` are original work. Built using PyTorch, Triton, and `gdnbench.cuda`.
+## Source map
+
+| Component | Where to start |
+|---|---|
+| Challenge entry points and fallback paths | [solution.py](my_submission/solution.py) |
+| GDN prefill and triangular solve | [gdn_prefill.py](my_submission/gdn_prefill.py), [solve_tril.cu](my_submission/solve_tril.cu) |
+| Single-token GDN update | [gdn_decode.cu](my_submission/gdn_decode.cu) |
+| Gated RMSNorm and both convolution kernels | [elem_conv_kernels.cu](my_submission/elem_conv_kernels.cu) |
+| Model execution, buffers and graph replay | [backbone.py](my_submission/backbone.py), [backbone_kernels.cu](my_submission/backbone_kernels.cu) |
+| Quantized projections, attention and fused GDN path | [quant_gemm.py](my_submission/quant_gemm.py), [sage_attn.py](my_submission/sage_attn.py), [gdn_fused_epilogue.py](my_submission/gdn_fused_epilogue.py) |
+| Deferred state updates and vocabulary rescoring | [s0_fp10_win32.cu](my_submission/s0_fp10_win32.cu), [rerank25_fast.cu](my_submission/rerank25_fast.cu), [w5_lm25.cu](my_submission/w5_lm25.cu) |
+| Reference and evaluation | [evaluate.py](evaluate.py), [gdnbench](gdnbench/), [development inputs](data/) |
+
+## Results and limitations
+
+| L40S development workload | Reference | s37_base | Speedup |
+|---|---:|---:|---:|
+| Prefill 1 × 4,096 | 227.446 ms | 24.826 ms | 9.1742× |
+| Prefill 8 × 512 | 172.751 ms | 20.131 ms | 8.5868× |
+| Decode batch 1, context 512 | 18.713 ms | 1.274 ms | 14.6944× |
+| Decode batch 32, context 256 | 20.462 ms | 2.557 ms | 7.9981× |
+
+Prefill times cover the batch. Decode times cover one step. The evaluator reports the median of paired ratios for each workload, which may differ from dividing the displayed medians. [Raw Stage 37 JSON](experiments/results/stage37_l40s/l40s_stage37.json) contains the timings and checks.
+
+- **Accuracy.** The research build passed 58 kernel checks and seven internal groups. It matched 1,692 of 1,712 development predictions under tie-aware scoring (98.83%, mean KL 0.002053). The [Stage 31 checkpoint missed three stricter stress groups on L40S](experiments/STAGE32_REPORT.md).
+- **Kernel scheduling.** The [Stage 38 study](experiments/STAGE38_L40S.md) includes all ten kernel shapes. The standalone prefill change cut median time from 2.0408 to 1.4469 ms at 64 × 512. Long-prompt backbone prefill uses a separate fused path.
+- **Competition timing.** [Stage 37](experiments/STAGE37_L40S.md) also compares all five competition workloads, timing 32 consecutive decode steps after untimed prefill. Development repetitions differ from the official three-round protocol. Points depend on the fastest correct submission per workload.
+
+## Run the evaluator
+
+Use Linux with an NVIDIA GPU, CUDA-enabled PyTorch, Triton and a CUDA toolkit with `nvcc`. The L40S study used Python 3.12, PyTorch 2.14.0 and CUDA 13.0. Run these commands from the repository root on your own GPU. The model download requires network access.
+
+```bash
+python -m pip install -r requirements.txt
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
+python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
+python evaluate.py my_submission --out /tmp/qwen-submission.json
+```
+
+For an existing local snapshot, set `GDN_MODEL_PATH` to its directory instead of downloading. Set `GDN_NVCC` if the compiler is outside your PATH. An explicit output path preserves the archived score file.
+
+## Reproduce the research build
+
+In a fresh checkout, the two builders below generate isolated source folders in `experiments/.build/`. The last command runs the development evaluator on the research snapshot. It does not start a Modal job.
+
+```bash
+python experiments/build_s35_cloud.py
+python experiments/build_s37_cloud.py
+python evaluate.py experiments/.build/s37_cloud/s37_base --out /tmp/qwen-s37-base.json
+```
+
+The [Stage 35 builder](experiments/build_s35_cloud.py) starts from the [tracked Stage 34 candidate](experiments/stage34_candidate/). The [Stage 37 builder](experiments/build_s37_cloud.py) copies the tile-only variant into `s37_base`. Use the [Stage 37 runner](experiments/l40s_s37_runner.py) to inspect how we measured the additional stress groups and paired workloads. These checks go beyond the standard evaluator.
+
+## Research trail
+
+| Question | Evidence |
+|---|---|
+| Which operations move the most data? | [Profiling and rejected variants](experiments/REPORT.md) |
+| Where did rounding change predictions? | [Precision and bytes](experiments/KL_AND_BYTES.md), [prefill state and MLP probes](experiments/PREFILL_SEED_AND_MLP.md) |
+| Which changes survived stricter checks? | [Stage 31](experiments/STAGE31_REPORT.md), [Stage 33](experiments/STAGE33_REPORT.md), [Stage 34](experiments/STAGE34_REPORT.md), [Stage 35](experiments/STAGE35_L40S.md) |
+| What did later experiments change? | [Attention](experiments/STAGE37_L40S.md), [GDN scheduling](experiments/STAGE38_L40S.md), [batch-64 gate fusion](experiments/STAGE39_L40S.md) |
+
+The challenge supplied the evaluator, reference operations and CUDA loader. The project implements the custom CUDA and Triton kernels, quantization paths, scheduling and experiment harnesses. [Page 2 of the paper](docs/Qwen-GDN-Research.pdf) links the research sources to the decisions they informed and describes AI assistance.
