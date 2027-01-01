@@ -1,7 +1,0 @@
-diff --git 1/my_submission/backbone.py 2/my_submission/backbone.py
-index e2c5ff3..cb8b0dc 100644
---- 1/my_submission/backbone.py
-+++ 2/my_submission/backbone.py
-@@ -757 +757 @@ class Backbone:
--                elif B <= 4:
-+                elif B < 64:

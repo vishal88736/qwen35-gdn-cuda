@@ -1,60 +1,51 @@
-# Qwen3.5-0.8B on NVIDIA L4
+# Qwen3.5-0.8B · Gated DeltaNet
 
-[**Read the five-page technical report**](docs/Qwen-GDN-Research.pdf) · [Submission code](my_submission/) · [Evaluator](evaluate.py)
+[**Submission**](my_submission/) · [**Research paper**](docs/Qwen-GDN-Research.pdf) · [**Six one-page descriptions**](my_submission/docs/)
 
-We keep all 24 layers and return all 248,320 vocabulary scores. The CUDA and Triton kernels process prompts in chunks and reuse saved state when generating each new token.
+We use CUDA and Triton to process a prompt in chunks and generate one token at a time. The model keeps all 24 layers and returns all 248,320 vocabulary scores.
 
-## How it works
+## Architecture
 
 ```mermaid
-flowchart TD
-    A["Prompt or new token"] --> B
-    subgraph layers["Repeat 6 times"]
-      B["3 Gated DeltaNet layers<br/>Update a running summary"] --> C["1 full-attention layer<br/>Look back at individual tokens"]
+flowchart LR
+    A["Input tokens"] --> B
+    subgraph layers["Repeat six times"]
+        B["3 Gated DeltaNet layers<br/>Update the running state"] --> C["1 full attention layer<br/>Read cached keys and values"]
     end
-    C --> D["Score all 248,320 tokens"]
-    D --> E["Recheck likely choices at higher precision"]
-    E --> F["Return next-token scores"]
+    C --> D["Score the vocabulary"] --> E["Refine likely tokens<br/>with BF16 weights"]
     style B fill:#dcf2eb,stroke:#398879,color:#124b43
     style C fill:#e5edf8,stroke:#6189b4,color:#173752
 ```
 
-- **Reading a prompt** — We prepare chunks in parallel, then pass the summary forward in order.
-- **Generating a token** — We reuse saved state and replay GPU operations with CUDA Graphs.
-- **Choosing a token** — We use fewer bits to read weights faster, then recheck likely choices using the original weights.
+## Review the submission
 
-The submitted model uses a 5-bit vocabulary head for batches of one or two, with up to 512 rows rescored in BF16. Larger batches use an 8-bit head. The report explains these choices and the verification plan. **Peak memory and performance on the 24 GB L4 still need hardware validation.**
+| Part | Implementation | Description |
+|---|---|---|
+| GDN prefill | [Chunk scan](my_submission/gdn_prefill.py) and [triangular solve](my_submission/solve_tril.cu) | [PDF](my_submission/docs/gdn_prefill.pdf) |
+| GDN decode | [Recurrent update](my_submission/gdn_decode.cu) | [PDF](my_submission/docs/gdn_decode.pdf) |
+| Gated RMSNorm | [Normalization and gate](my_submission/elem_conv_kernels.cu) | [PDF](my_submission/docs/gated_rmsnorm.pdf) |
+| Conv1D prefill | [Prompt filtering](my_submission/elem_conv_kernels.cu) | [PDF](my_submission/docs/conv1d_prefill.pdf) |
+| Conv1D decode | [History update](my_submission/elem_conv_kernels.cu) | [PDF](my_submission/docs/conv1d_decode.pdf) |
+| Full model | [Backbone and CUDA Graphs](my_submission/backbone.py) | [PDF](my_submission/docs/backbone.pdf) |
 
-<details>
-<summary><strong>Where is the code?</strong></summary>
+The evaluator loads [solution.py](my_submission/solution.py). Keep the entire [my_submission](my_submission/) directory together, including the CUDA sources and PDFs.
 
-| Component | Where to start |
-|---|---|
-| Challenge entry points and fallback paths | [solution.py](my_submission/solution.py) |
-| GDN prefill and triangular solve | [gdn_prefill.py](my_submission/gdn_prefill.py), [solve_tril.cu](my_submission/solve_tril.cu) |
-| Single-token GDN update | [gdn_decode.cu](my_submission/gdn_decode.cu) |
-| Gated RMSNorm and both convolution kernels | [elem_conv_kernels.cu](my_submission/elem_conv_kernels.cu) |
-| Model execution, buffers and graph replay | [backbone.py](my_submission/backbone.py), [backbone_kernels.cu](my_submission/backbone_kernels.cu) |
-| Quantized projections, attention and fused GDN path | [quant_gemm.py](my_submission/quant_gemm.py), [sage_attn.py](my_submission/sage_attn.py), [gdn_fused_epilogue.py](my_submission/gdn_fused_epilogue.py) |
-| Deferred state updates and vocabulary rescoring | [s0_fp10_win32.cu](my_submission/s0_fp10_win32.cu), [rerank25_fast.cu](my_submission/rerank25_fast.cu), [w5_lm25.cu](my_submission/w5_lm25.cu) |
-| Reference and evaluation | [evaluate.py](evaluate.py), [gdnbench](gdnbench/), [development inputs](data/) |
+## Run the evaluator
 
-</details>
-
-<details>
-<summary><strong>How do I run the submission?</strong></summary>
-
-Use Linux with an NVIDIA GPU, CUDA-enabled PyTorch, Triton and a CUDA toolkit with `nvcc`. Run these commands from the repository root on your own GPU. The model download requires network access.
+Use Linux with a CUDA-enabled PyTorch installation, Triton and `nvcc`. Run from the repository root.
 
 ```bash
 python -m pip install -r requirements.txt
-python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
 python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
-python evaluate.py my_submission --out /tmp/qwen-submission.json
 ```
 
-For an existing local snapshot, set `GDN_MODEL_PATH` to its directory instead of downloading. Set `GDN_NVCC` if the compiler is outside your PATH.
+For the full run, set `GDN_MODEL_PATH` to an existing checkpoint directory or download the weights once with the first command below.
 
-</details>
+```bash
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
+python evaluate.py my_submission --out /tmp/qwen-eval.json
+```
 
-[Development archive](experiments/) · Experimental variants are separate from the submitted code.
+The target is the 24 GB NVIDIA L4. Performance and peak memory on that GPU still need validation.
+
+[Development archive](https://github.com/vishal88736/qwen35-gdn-cuda/tree/97cd3162e9e2be2aacb17ca235086b733dbf396d) includes the original handout, experiments, profiling tools and historical results.

@@ -15,3 +15,7 @@ my_submission/.build/
 # Local model cache / temp outputs
 /tmp/
 *.log
+
+# Local evaluator output
+/score.json
+/my_submission/score.json

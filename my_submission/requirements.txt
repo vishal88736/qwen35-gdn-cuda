@@ -1,0 +1,3 @@
+# CUDA-enabled PyTorch and Triton on Linux
+torch>=2.5
+triton
