@@ -1,40 +1,40 @@
-# Qwen3.5-0.8B on a single GPU
+# Faster Qwen3.5-0.8B inference
 
-[**Read the research paper (PDF)**](docs/Qwen-GDN-Research.pdf) · [Submission source](my_submission/) · [Kernel results](experiments/STAGE38_L40S.md) · [Full-model results](experiments/STAGE37_L40S.md) · [Run the evaluator](#run-the-evaluator)
+[**Read the two-page paper**](docs/Qwen-GDN-Research.pdf) · [View the submission](my_submission/) · [Check the results](experiments/STAGE37_L40S.md)
 
-We optimized the [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) text model for the IICPC Gated DeltaNet Kernel Challenge using CUDA C++, Triton and PyTorch. We kept all 24 layers and returned scores for every vocabulary entry.
+We cut the time to read a 4,096-token prompt from **227 ms to 25 ms** on an NVIDIA L40S. We kept all 24 layers and changed how the GPU processes them.
 
-On an **NVIDIA L40S**, one 4,096-token prompt took **24.83 ms** in our fastest recorded development build and **227.45 ms** in the PyTorch reference. The geometric mean across four development workloads was **9.8092×**. The competition GPU is a **24 GB NVIDIA L4**. Its speed, memory headroom and hidden-set results remain unverified.
-
-> **Which code produced that result?** The measured build is `s37_base`, a copy of `s35_gemm128`. [Rebuild it below](#reproduce-the-research-build). The [submission folder](my_submission/) contains the earlier Stage 31 checkpoint. Its [score.json](my_submission/score.json) and one-page PDFs are historical. The 5.47× figure in those files belongs to Stage 14 on an RTX 4050.
-
-## Architecture
-
-The model reads the prompt once, then processes one new token per sequence at each decode step. Three Gated DeltaNet layers update compact memories. The fourth layer looks back at individual tokens through full attention. Every layer includes a residual connection and a feed-forward network (MLP).
+## How it works
 
 ```mermaid
 flowchart TD
-    A["Prompt or new token"] --> B["Embedding • 1,024 values"]
-    subgraph Group["Repeat this group six times"]
-      direction TB
-      C["Three GDN layers in sequence<br/>Convolution → state update → gate → MLP"]
-      D["One full-attention layer<br/>Causal attention → gate → MLP"]
-      C --> D
+    A["Prompt or new token"] --> B
+    subgraph layers["Repeat 6 times"]
+      B["3 Gated DeltaNet layers<br/>Update a running summary"] --> C["1 full-attention layer<br/>Look back at individual tokens"]
     end
-    B --> C
-    C <--> E["Fixed memory per GDN layer<br/>Four samples and a 128 × 128 state per head"]
-    D <--> F["Growing memory per attention layer<br/>INT8 key and value cache"]
-    D --> G["After all 24 layers<br/>Normalize and score 248,320 tokens"]
-    G --> H["Rescore selected rows with BF16 weights<br/>Return the complete logit vector"]
-    classDef gdn fill:#DCF2EB,color:#124B43,stroke:#398879
-    classDef att fill:#E5EDF8,color:#173752,stroke:#6189B4
-    class C,E gdn
-    class D,F att
+    C --> D["Score all 248,320 tokens"]
+    D --> E["Recheck likely choices at higher precision"]
+    E --> F["Return next-token scores"]
+    style B fill:#dcf2eb,stroke:#398879,color:#124b43
+    style C fill:#e5edf8,stroke:#6189b4,color:#173752
 ```
 
-**Prefill** prepares chunks in parallel, then carries the recurrent state forward in order. **Decode** reuses those states and the attention cache. The standalone GDN kernels keep FP32 state. The backbone uses FP16 at smaller batches and a 12-bit checkpoint with 32 pending updates at larger batches.
+- **Reading a prompt** — We prepare chunks in parallel, then pass the summary forward in order.
+- **Generating a token** — We reuse saved state and replay GPU operations with CUDA Graphs.
+- **Choosing a token** — We use fewer bits to read weights faster, then recheck likely choices using the original weights.
 
-## Source map
+## Results
+
+| NVIDIA L40S development tests | Result |
+|---|---:|
+| Speedup across four workloads, geometric mean | **9.81×** |
+| Next-token agreement with the reference | **98.83%** |
+| Kernel checks passed | **58 of 58** |
+
+These results belong to the experimental build `s37_base`. The submission folder contains the earlier Stage 31 build. The competition’s **24 GB NVIDIA L4** remains untested.
+
+<details>
+<summary><strong>Where is the code?</strong></summary>
 
 | Component | Where to start |
 |---|---|
@@ -47,7 +47,38 @@ flowchart TD
 | Deferred state updates and vocabulary rescoring | [s0_fp10_win32.cu](my_submission/s0_fp10_win32.cu), [rerank25_fast.cu](my_submission/rerank25_fast.cu), [w5_lm25.cu](my_submission/w5_lm25.cu) |
 | Reference and evaluation | [evaluate.py](evaluate.py), [gdnbench](gdnbench/), [development inputs](data/) |
 
-## Results and limitations
+</details>
+
+<details>
+<summary><strong>How do I run the submission or reproduce the 9.81× build?</strong></summary>
+
+Use Linux with an NVIDIA GPU, CUDA-enabled PyTorch, Triton and a CUDA toolkit with `nvcc`. The L40S study used Python 3.12, PyTorch 2.14.0 and CUDA 13.0. Run these commands from the repository root on your own GPU. The model download requires network access.
+
+```bash
+python -m pip install -r requirements.txt
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
+python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
+python evaluate.py my_submission --out /tmp/qwen-submission.json
+```
+
+For an existing local snapshot, set `GDN_MODEL_PATH` to its directory instead of downloading. Set `GDN_NVCC` if the compiler is outside your PATH. An explicit output path preserves the archived score file.
+
+**Reproduce the research build**
+
+In a fresh checkout, the two builders below generate isolated source folders in `experiments/.build/`. The last command runs the development evaluator on the research snapshot. It does not start a Modal job.
+
+```bash
+python experiments/build_s35_cloud.py
+python experiments/build_s37_cloud.py
+python evaluate.py experiments/.build/s37_cloud/s37_base --out /tmp/qwen-s37-base.json
+```
+
+The [Stage 35 builder](experiments/build_s35_cloud.py) starts from the [tracked Stage 34 candidate](experiments/stage34_candidate/). The [Stage 37 builder](experiments/build_s37_cloud.py) copies the tile-only variant into `s37_base`. Use the [Stage 37 runner](experiments/l40s_s37_runner.py) to inspect how we measured the additional stress groups and paired workloads. These checks go beyond the standard evaluator.
+
+</details>
+
+<details>
+<summary><strong>What did we measure?</strong></summary>
 
 | L40S development workload | Reference | s37_base | Speedup |
 |---|---:|---:|---:|
@@ -62,32 +93,13 @@ Prefill times cover the batch. Decode times cover one step. The evaluator report
 - **Kernel scheduling.** The [Stage 38 study](experiments/STAGE38_L40S.md) includes all ten kernel shapes. The standalone prefill change cut median time from 2.0408 to 1.4469 ms at 64 × 512. Long-prompt backbone prefill uses a separate fused path.
 - **Competition timing.** [Stage 37](experiments/STAGE37_L40S.md) also compares all five competition workloads, timing 32 consecutive decode steps after untimed prefill. Development repetitions differ from the official three-round protocol. Points depend on the fastest correct submission per workload.
 
-## Run the evaluator
 
-Use Linux with an NVIDIA GPU, CUDA-enabled PyTorch, Triton and a CUDA toolkit with `nvcc`. The L40S study used Python 3.12, PyTorch 2.14.0 and CUDA 13.0. Run these commands from the repository root on your own GPU. The model download requires network access.
+The [archived score file](my_submission/score.json) records the older Stage 14 run on the RTX 4050. The one-page PDFs in the submission folder are historical.
 
-```bash
-python -m pip install -r requirements.txt
-python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-0.8B')"
-python evaluate.py my_submission --kernels-only --quick --out /tmp/qwen-kernels.json
-python evaluate.py my_submission --out /tmp/qwen-submission.json
-```
+</details>
 
-For an existing local snapshot, set `GDN_MODEL_PATH` to its directory instead of downloading. Set `GDN_NVCC` if the compiler is outside your PATH. An explicit output path preserves the archived score file.
-
-## Reproduce the research build
-
-In a fresh checkout, the two builders below generate isolated source folders in `experiments/.build/`. The last command runs the development evaluator on the research snapshot. It does not start a Modal job.
-
-```bash
-python experiments/build_s35_cloud.py
-python experiments/build_s37_cloud.py
-python evaluate.py experiments/.build/s37_cloud/s37_base --out /tmp/qwen-s37-base.json
-```
-
-The [Stage 35 builder](experiments/build_s35_cloud.py) starts from the [tracked Stage 34 candidate](experiments/stage34_candidate/). The [Stage 37 builder](experiments/build_s37_cloud.py) copies the tile-only variant into `s37_base`. Use the [Stage 37 runner](experiments/l40s_s37_runner.py) to inspect how we measured the additional stress groups and paired workloads. These checks go beyond the standard evaluator.
-
-## Research trail
+<details>
+<summary><strong>Which experiments and papers informed the design?</strong></summary>
 
 | Question | Evidence |
 |---|---|
@@ -97,3 +109,5 @@ The [Stage 35 builder](experiments/build_s35_cloud.py) starts from the [tracked 
 | What did later experiments change? | [Attention](experiments/STAGE37_L40S.md), [GDN scheduling](experiments/STAGE38_L40S.md), [batch-64 gate fusion](experiments/STAGE39_L40S.md) |
 
 The challenge supplied the evaluator, reference operations and CUDA loader. The project implements the custom CUDA and Triton kernels, quantization paths, scheduling and experiment harnesses. [Page 2 of the paper](docs/Qwen-GDN-Research.pdf) links the research sources to the decisions they informed and describes AI assistance.
+
+</details>
