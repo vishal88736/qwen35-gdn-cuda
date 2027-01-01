@@ -736,7 +736,7 @@ endobj
 /URI (https\072\057\057github\056com\057vishal88736\057qwen35\055gdn\055cuda\057blob\05797cd3162e9e2be2aacb17ca235086b733dbf396d\057experiments\057results\057p0\057dispatch\056json)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 43 693.8898 297.3105 706.8898 ]
+/Rect [ 43 707.8898 297.3105 720.8898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -749,7 +749,7 @@ endobj
 /URI (https\072\057\057github\056com\057vishal88736\057qwen35\055gdn\055cuda\057blob\05797cd3162e9e2be2aacb17ca235086b733dbf396d\057experiments\057test\137cap31\056py)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 43 628.3898 318.6875 641.3898 ]
+/Rect [ 43 655.8898 318.6875 668.8898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -762,7 +762,7 @@ endobj
 /URI (https\072\057\057github\056com\057vishal88736\057qwen35\055gdn\055cuda\057blob\05797cd3162e9e2be2aacb17ca235086b733dbf396d\057experiments\057STAGE31\137REPORT\056md)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 43 562.8898 217.8398 575.8898 ]
+/Rect [ 43 603.8898 217.8398 616.8898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -772,10 +772,10 @@ endobj
 /A <<
 /S /URI
 /Type /Action
-/URI (https\072\057\057github\056com\057vishal88736\057qwen35\055gdn\055cuda\057blob\05797cd3162e9e2be2aacb17ca235086b733dbf396d\057experiments\057STAGE32\137REPORT\056md)
+/URI (https\072\057\057github\056com\057vishal88736\057qwen35\055gdn\055cuda\057blob\05797cd3162e9e2be2aacb17ca235086b733dbf396d\057experiments\057results\057stage32\057ablation32\056json)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 43 497.3898 242.2622 510.3898 ]
+/Rect [ 43 538.3898 371.8613 551.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -788,7 +788,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0571706\05603762)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 280.6898 258.7524 292.6898 ]
+/Rect [ 64 266.1898 258.7524 278.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -801,7 +801,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0571904\05610509)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 266.4898 229.3863 278.4898 ]
+/Rect [ 64 251.9898 229.3863 263.9898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -814,7 +814,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572001\05604451)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 252.2898 186.4012 264.2898 ]
+/Rect [ 64 237.7898 186.4012 249.7898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -827,7 +827,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572006\05616236)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 238.0898 279.4585 250.0898 ]
+/Rect [ 64 223.5898 279.4585 235.5898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -840,7 +840,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572102\05611174)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 223.8898 257.2017 235.8898 ]
+/Rect [ 64 209.3898 257.2017 221.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -853,7 +853,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572307\05608621)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 209.6898 213.7234 221.6898 ]
+/Rect [ 64 195.1898 213.7234 207.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -866,7 +866,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572312\05600752)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 195.4898 171.2316 207.4898 ]
+/Rect [ 64 180.9898 171.2316 192.9898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -879,7 +879,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572405\05621060)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 181.2898 238.4774 193.2898 ]
+/Rect [ 64 166.7898 238.4774 178.7898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -892,7 +892,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572406\05606484)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 167.0898 253.6959 179.0898 ]
+/Rect [ 64 152.5898 253.6959 164.5898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -905,7 +905,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572412\05606464)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 152.8898 233.452 164.8898 ]
+/Rect [ 64 138.3898 233.452 150.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -918,7 +918,7 @@ endobj
 /URI (https\072\057\057github\056com\057fla\055org\057flash\055linear\055attention)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 64 138.6898 233.4431 150.6898 ]
+/Rect [ 64 124.1898 233.4431 136.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -931,7 +931,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572608\05615533)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 280.6898 431.7559 292.6898 ]
+/Rect [ 324 266.1898 431.7559 278.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -944,7 +944,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572512\05622219)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 266.4898 509.6391 278.4898 ]
+/Rect [ 324 251.9898 509.6391 263.9898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -957,7 +957,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572205\05614135)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 252.2898 458.0517 264.2898 ]
+/Rect [ 324 237.7898 458.0517 249.7898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -970,7 +970,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572307\05608691)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 465.0517 252.2898 538.3938 264.2898 ]
+/Rect [ 465.0517 237.7898 538.3938 249.7898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -983,7 +983,7 @@ endobj
 /URI (https\072\057\057pytorch\056org\057blog\057flash\055decoding\057)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 238.0898 463.6104 250.0898 ]
+/Rect [ 324 223.5898 463.6104 235.5898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -996,7 +996,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572410\05602367)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 223.8898 466.1608 235.8898 ]
+/Rect [ 324 209.3898 466.1608 221.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1009,7 +1009,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572411\05610958)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 473.1608 223.8898 535.3945 235.8898 ]
+/Rect [ 473.1608 209.3898 535.3945 221.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1022,7 +1022,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572407\05608608)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 209.6898 424.1578 221.6898 ]
+/Rect [ 324 195.1898 424.1578 207.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1035,7 +1035,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572603\05605451)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 431.1578 209.6898 540.9176 221.6898 ]
+/Rect [ 431.1578 195.1898 540.9176 207.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1048,7 +1048,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572404\05600456)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 195.4898 454.5104 207.4898 ]
+/Rect [ 324 180.9898 454.5104 192.9898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1061,7 +1061,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572405\05616406)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 181.2898 438.3321 193.2898 ]
+/Rect [ 324 166.7898 438.3321 178.7898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1074,7 +1074,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572408\05611743)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 167.0898 446.8989 179.0898 ]
+/Rect [ 324 152.5898 446.8989 164.5898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1087,7 +1087,7 @@ endobj
 /URI (https\072\057\057arxiv\056org\057abs\0572502\05610297)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 152.8898 461.0732 164.8898 ]
+/Rect [ 324 138.3898 461.0732 150.3898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1100,7 +1100,7 @@ endobj
 /URI (https\072\057\057www\056nvidia\056com\057en\055us\057data\055center\057l4\057)
 >>
 /Border [ 0 0 0 ]
-/Rect [ 324 138.6898 435.7727 150.6898 ]
+/Rect [ 324 124.1898 435.7727 136.1898 ]
 /Subtype /Link
 /Type /Annot
 >>
@@ -1108,19 +1108,19 @@ endobj
 77 0 obj
 <<
 /Filter [ /ASCII85Decode /FlateDecode ]
-/Length 3712
+/Length 4102
 >>
 stream
-Gau0F>Bci3&q9SYW0cShAo5CjkY^AEHq*/?f\2aWbiYUQ>,($m0JlmOIf3;)8-0/:d)h<of[08e^963l%2P?+A*Mn0)W:Q&I_N)&Z=10Eb;EOl:#UDAAqJuFf#[U$E;[M\8!'juYd7>hG9$r_cNo,B!4+Q.@K5)8Z(Alj!h/3+h;.1j9>H$Ae$%NJm.q'lY,AVJrUgR_>X."N:Z:l2a`MiWIs_,IR/I>tT4hrV*gp=Gi5-_nF2o\blWDG`!1n&[rn-WQj8-sTeb/n&2,*GA@!_S;DY@1>Cc&RPDZiO+/n,Amf;$=E1B]]VH\P+uYKo=7ETHrm2VHO0V^6/>$X2["%RqLR$+Ef5ZdeH(?&&l"Z>k*T3]r>GQ9UoX-LQltL/f.G5oMNG6fT#/URG4'e;EXU=r^Hkj_MeT#U:+gp]B)'k8E>cjW\$]FS#I45,#A!IZ4kaM1P[sjn^U4Dcronlh+m&#:\X["`l;[%HJB73H,a'Yi)3O,)II=J8)".nScFb,[6qG@BrX2-5:Vo112i@\R[_o2rH3A-_BI)"Rl+m.F5r$a#T@QN.Y6&.o75+Z^eog9@f3"+KCg47@rQ#9-Li$C0U0FIsSW!5CVu%'jAY^2."`U+8d%jkQMQ-Z63S^QqL6pObXNMJ1?sC]EI,oM9riHp'lN<(p9W^_]FjIa"k>VRqug)dh4RZ<E=P#eu'hL9"F\Uh;,@%Y^oJ+mZ(RS^<s/dh[L!,W4gnp,OfFpCDsogl-[t+]G8cV,Gh)O=I/BW.849WNmYMdSC*MLRRpY^'.o)81IFf1145llNib<t3%]/I3=TUUqOp;AN:Cej1Z<VB8!TVnljo*[.2/*N[-Yq;Pk^a:C`cWpBFXlHK]EkP#P267"Nc$7P7Sb/eqH4p[j:Z@@dLQ``=Erph"7@j@$;]1JcbK2"U^sMX3pLUUlYt+M^:k8T`+C3q]`pa;P7[rEs?u%N([f&XMF=XOgf7m/T#o>_YUdbSn(JuT9dp0pTrB<Na7DLA?p3!m(1FZ]YGR0]K;\CCW'_bX[oP?b&dK=-GIXT)Wk_6+qA0M+e(^f$j0l-`8bpp5=&k97@l&sQ0-a$eZ9j$YSJ+3B/J"]+^+M*VS0=\(ek)!KkJ_:pWiQ&M3pC<h(GT2R]HZ2[sS2bWf\Fo.&mWu%bE+>Y4DsQ9PL8KVR._\3\M(U>BA<>\6JTDSg?'D(+YuO0TeVm_a3Kra[Q:hC.T\gGtT;I9M3VVq/HB(I((>]3+X/i\4<#l9M)Q?C\I<6caS+T_a9q[Qb,0/dak<BCl[6sNe=c(/`BaQIH&o8*P2e#aCO?!fQF6uTJZ[rikY?%V-@I_%-^5T_&'3W1W2<DRj-%#*1!QHc&t<%Nm<"%mW+:TVg-RWf=?_(qI5KaZUcu9rP.+5TG%P^]#;OLlfkgb/s@KsWu$f\,iUS]7)N//,,X"OZV,b@0N)\s<0$+<Zj5.PNVEn;/#P7J9@GG-YujQ@9=&K@X%&jdlSRKNW455=EF"-P.OjArBn#*&`uTHG/cDP=0=^l<+t8<LoC*'J-mi]$Fl2g3GO08>N9sLLAD?u>g!\HL-*3.HD)9+=>G%4cP]BaH1V:8/f3ncLCtp&CDY"ljQ2a4Cq%ZIbPb_lg3$$$g`ZnVPj4`38l5+4?jSYBYP4ZTm[`US-&ce5f#am#,RT5IjN.W4n/Z%OlR5Ok1;iN1sOfsk5N!$ur!HOLj*&)s<2jTN10]HoUr^&.Y:3(4%Fl3*8<$[MO,580![b@j]R2G&-/5%bcX_c<6pI,K_Ot3fqqjKrN=Es3cI4I]%\_=)hj61@S%"DV/DKt7fF2#Rd6[S]"Obe0X<NAKE7,P5<qY.GpGIOgjq</`SZsGm=cU]8fS:s9ZN?Mk>/=.'oBWm7<jCN-rHAdKOB'a*u.>(Nt9\:WDP>'V<YDn\\=R]Z2PHB1LNr=#)aua.1HM4$*:sY.V)G<T"faX*dHRkl6H)dn@\iq@(Y/mqlK6;(cmV=+,GL\d7^%ksGW\o]hk64h=@.;^d>d>T_6>!(bMItheP(0$(UlK9'8/G7*Pk@\[lX:Dj@i;)kQKEe,@/fQu1$^AiTHC=VGAt1$,Gm#Q'I?!s.U&_`L?=Do<7]>bZ.o">&4]qKmmHi2aU30?:5nOkTp>,qmrti#r?!uQf+(T>XuVZP%o[3_JSCL;!PbA$Mca%gZEas.KbIJh.0@lCm1:gjd8RGYXg4`nhc?Ff@6(Pj@BU>&P?cM9l#=9EN-=<VZo(bu,,R%)_!QLDB%qg"8?hs;/ZE9c-HL;?ZRuX92=b226*17%9f3#JR5TbYVA"2]q$nQK@7HOEDGM#@`RK?0%L?d384@\FEl"RH>G&l6jXeAe1]ee\da8\=5ip%VCCR3de#GDcK%ZOarO4!'_q&_UmMPT$,TN$oE_47P8Qo+K$6su?]1B^f&[8KSMU4K`r+>n)5O@_=%/&2A[8ah>br[Nabnm68//EaZN(F+fdi+ok=scpdbjnNF"F'aPUk!gKc#-hgo?lLR!bS&-X>+K@YffRFin_KjQ`qMc*FbP2ALpk!ERu&k#6OI$_gVuTEtY.cXK@":Ln+"u4X/W3&O#Ura$:KE=_?;r0\hk"1hLT[JPhkI8W*1eU(5T#'a#,.RLf/e6T&Dhr?C3iG7q:&XKBhj_aq(5%?je$\tLV<Wt'sT.FSM@-eOu$]cA9oP>F,KD+@UE2+Z$Dk]Cp^4F>Cqi]b8q=BI8i)&5W=J8*<_$KedI+5r)'2(0R"HHl_P+#n2ZJD_^C)mcu1:Qk_`#QhthO#YADj2Z_JAbkAqA&7pc3/q'FiV^^T]":pt5%29Z/.FT>nI<X>='Xkr*XXn]X'4BGA$FQfeN=.@A(j,f]Fro"-FtLlb&<$7$3TYL4Q.Q[d%%NZdEQc"]KFNY]Z@(b/45n;.Y9,?5aLdd_Z3Ajfn]J6-OGghMuHC=4h1;6.'9.VZ5O(FMs=E^WI]fOL[=LgHi#3HL:,;S$k6<-;=X3C^B,;\XGcXO_o[K7ekLH=i9at+25=qC[XNnepC,M<RbMoZIAXNB>hDEQY)?mp_o[_k\o+7mgcD@AFVe,$WmEkWklmrB=BWO%L^)=&XaZ=7;oKuMpZ[DdEj106oV-O%Ka&J^(Nm'=diH,?4igjGU;Lh86Zr\&Q=Ceu2[]D_qE%nh%4hu6.k]WQ8]%OQl_KEhE3_p%f7PVL<:i"C)HBD;JY*>DOEA34IZ:.]2-RnCQ:B<I)lKEDELp.J#UCIMUPgbY_c`8Ed7kHrOR2,N1_-a;S30L6mY:l.U5/G]18TPDo>=)7fBP%uCZ^0o,(3<C'MK<!ZqhoD4fI?<Qb0<18Vpj?JkC;:Q6Kk![hGs+pasrIrU1gkao&g10rQ9jV5R]flI/<,b)[AY:MQfTr0bYn+#22pj5kcn-:!@^4OYr32d)<1#KllLFdZebhe/I'gFm@+&Y8l0M-mu]`Pi:r`8?(/B+rK2q!;/E0>Nf!AW--H'D4K.5"r[uF8:e)Y(91@i)I&?B9i,N&m=27YAI@Y,&Sa3i,M)=mS-/NSs:tJWmDhBAFuliM,asNb!P292J%uQ;k?kRa`d-B3I??8?RON"ohbl,nMAM<*dH^4TW[`@4c<bf$=E[:F4VaCgA810NH%8->f"7t@kD+8j`Zsdh6H:MJP7uiNa6S<fBfP\VaKcWKSl.M$(BfWs6^B(JR$5M]F4*$IdgFOT'[F@hf<'UIi*pQC-Ac/"J#E$@^PpV~>
+Gau0G>Beg[&q9SYR$[MW]/E=Oc:>j?e0g,4[Cs[r]7#2X84!cJ/4&!4J,KjB8g5P',dl=f1]bYX!$C?m_9@uf@,i?'s%_,FmiUN/)Zms/`s!%#o&+Kpf8jQ&=<8Voi.L+q;;d+(/C3ftdQI!/&D=c47<&HkCXh>@dtUsTZ)pPGH$=U^q=tZm^E;!5+"!'#=)`:FI@T(u5JkJ,qn)/C>lHRJ:9X+M>lOmIs+&-3eC9ctg3sap`1c4<0eUCcM0lH,hm&[oG']KprT3b<qX3nm-?iNF^&<'Mps>T`N#go5?q'`6QGVq_C9mI?6&)X_fh2/<bZ?TTI^##m%bVCb@QkTNk_]kA4<d?TX),/MYE"SU".:jGNfB7/e_/r;1X!eo+^gG$'UH%dm2V96oYZtp>dTCK/$lao2TjVd/Kn9EFNNZ1(F:T)A?t:\Z=TLice8_s\68_JIkYOR2RrGP*_oL%c1%/81g.YPd5ar-Ju;BWapcE-e#S##!;9L>$GL+dM.0^?:D[0=`l4sIjt,JSB;sEbm*GH>JCB0p]Z8T8@BS_UV:e7^bLb;1Au9Cii/&0t'-LY,RB2bY>gSGh&-B&CK[/gt(>GPE\XLK4**Ou"rLHW(aG*4uo=9U*LU&(dA@'DoM`4_X`ef7?(g"bt%>t[-"ee/P=X:4V^Vqh[$N.o(Ia)g9"\lfZOAfI.EKY./dt5aoQ%7Y)$n1r/%+)(+i,^._:T-O]j])VmUe!r_*`c6'NrN0Pajnin=n.0.)(X*Q2YMVZ@j67c6@`Tr<\-tpZ]e8nBSnu3bF[BI0LbmU>3(4J2]#"2?:r:F;I#fleu:c_dXgBB?'KLHV16A4iQ;_(9X4_4:9mL9Ol6[;920T%3#;bT-2<pqK6SF3reB#WM6%g,rLHW(aG*4uo=9U<LU&(dA@'E!YI@TR`ef7?(g"btS\0.$rr]HC(I5sjL*^L(F)APuD4+@7[TGA@V/s!fY\.!E.*J2aC'"0!MY>!o=n0^$MQBd^/6aXY$[!C61tV!qa#Hc%/9ls*Yi(s'=/?DSMET;Nd,7Th_[>LMdB#pg*WBY>#.&'YA>KHj8g?caC;#-;_roE-T5!hA$K2LNNd\dVFUVmdqDM8sb=q_N?8Mo-0QPq92J<bG0f@b/7#,T7,VbqG"RQ<E&4s01AW,?5X(12.5UMGjA)f1^qgN(dA'(iNLq]Oq8P0['.0eF(`EZp]T"F0!aeUBn'jNW>nfms`l(G[F/V[U@o,,'XWs/7Ong_ahMRjT[oS>LsgF]OO)DDf%HI;sM'_P>:B'^_B$66ab6=RqYnn)U7FidPs9MrE0(Rq(Y`s0sdC+%C=pV_)79DDjJ;j![?VH-mOI#`tIm2qLo[nl%iep4fs:bmT[`-JnH=]VBje,75[m+Q&ArPhcb1X4DmM!M!m3h'"ikI0EM[EL9Z4;dZ`np8>7[Di%!;+_&'QLBQ/gmf<,_47.)A>2FL7$=pLCY1'sA4%V6]umICp=6Ef@NZ?(eZj+4<aTb]]"YdX"Dq_E6T.?\.Y<'"4k-m%%?WKo?":M%eeWCe'*FXVY)\L2mD=/es-W`XD=AQT`P,3+WYuQX:96.r%):$7"^b:I+3[ZV9;</q]+?>,UA#=fP0"c!D@g![LBYZtKo]Ac6%CQq``*Q"UY3+>'rhLQrl"<erA\ZGi3DJ"pl#pmFr5Mi?di4rE_*s)9Q\@18<Rm`j\r,-7OF(pA)f:$\Deaq.6D$a?,h,fAo"3&8]F'mOdVLUa52n\S9V,Y&%.1[^^ebP`?Yc)l\kZ;CpiYD:O+<lD9KAY..ReX7^a6t8CJu-0NkjD\qRMbWu(R:FPY)-LMVblq52Y+KmITH_RMWb*_BEdMYg*Gre:RFN;:;k&t"=8((Op^iq6jU%[cm<@.+*_VmFuSI[n)[@#kT%?4\3aG9[bAZ6>ClRsMq#9Pbpe`mq?a=S@JeT;fRp9l!6FpSnX8'bGCJK0p%.iK/nkdg=g54H;#63K:h/ntQ=7?L/]u$@?YE^'l9<HHi^L$e4SIIXoDX9<0<p.RIDYD%B3?0Hm+W[*>ms"f4tXaq[r-X%^a6"dc6<<#)#49=e*O5t\@Mh;hJ&</2_NTh:e`;\rg\LpgKHi_$6TSKMXt3lQa).otZ0.alk7<8EPg&o`Z'OlUS\-eYVH^J#U#^\::'?`U_`@sffZFmra;^!)Weglb*,i7r_Y7LS+5E*#ghQ=JM4rha<%2Dt@>/_3b[m>h"JT_V1pm$2+ma#U19$WTPEhbsu_ZEEF<(>)(3(9NMO\em&6Z,BjGVc@8L^@fcqFk_bgIr$&_l.h;OF,9*3T/^#$eG>liSel4ZL!Y7R'O5:W7Tm$%2K(h6)V+_?^oIXMp>%[%\Z>.4SWKL_=1)VEqY)5bMoMJuA1:-M@Nf#TT$!MLLlU_ka>o!a6ra#Z8sR_:WEKP<Mll_"ajT?G<4Z@egb#j5'B.aV@b0@r$6<rB]7\k74Y3Mm8ufl=j3J1F<MMm)'P2,4oHGFq3YL<CB>mj]E5>IZ1(`+OD1A_BIMW]$_J4k^cFU,re7Jps8)NQrY3Q]h#t)KN5qMe4<?O?0Pj5g/lp+OKY^+Udl:3dofY6Y6BO39KXNKEYToDXZc@gi,J(i$[ID6eiRq@u8Gc9>bW<Xq'_=?I$Hhbj*I]nl%<hLbLTP:F\;\E@P/Z%<%b]o",W,7'O\aH]a<)_aE\$>G6nK!<c-A?3LD"gog^!)'=aoN[31*IAcGfcrCJ*X\Tma);lGoVtIPXjsTM/,B:Vi5<taK!Ua3AlCKGkdK3,1ujK\%>,X6f$t#8=3:'Z9X_^\h,;9W^tcu@nnU!M"[-B^7,%\r''gb7_>'lCX\J:Dd56L^/4Vl;[sY]W3F(B8VkS92GCP"c!(Jfh!JIS$LVlR7fr;PjF.K(EtU/oCF?@0'c6HWXLO#XOOF9kr*r#kWSc/?E[2bd[_fKR\L.D5ZuuNIa@j[IGDI6N7Wcsk*$\lOIXT'SKAi@(_pI*H"/@\)Z950U-4eM2%0I9&ReM#M@kC*i?:(q&bs)N'TsYQf6a@>Hftp-l9K/t5s&B:lpfq?sE3.+ONl9o2&L'1<Q)V/1<L(!8\Jru]k^_j_*@k.X1D3CB]H%a(PJA#=42H<Ci-Vu.=UWA"\t7<3bK%-hAdjJj>/$]<F89S4hZJILe9d3nLO".>1mV=ZpNA*D:P*(im=b'=:##*a+Snb>Q).n!T^iP7U0]QO;RipKaA\?D]LLU><UH!3)/=pLo4qkYFJ<!7C&DSEWLTV/:H0e#0\(=j\sZ;m?="Cp<adU-S'WL\>eq-G5[*MPL(TeXHV!]`5"T^a60Z^[[t@m]K@0smB$7G5qGJ=h4uL\@L*Sj^Mf5546*]#:N1g9Q-rmp-e=VMU"kK%2OR^GE#1fF=W.;@0jg7S17CHV2J)FP>O(n$tl$"Moc/c_Z]6/O9()`a'kcO/H[*5Xn>?c;kV7I"Gqdg>+^;PnfcTsCTrm^5b<Td6LJFl$r#bd/8f[6AAY!(07'(i&=A:1t`p2*@k[\Bh?D*oMZUNam-(@f:UaK3/)3S)"D0XB]V]q;"dDdHeN8B*#]HLpus`JIh_bqc%dBf>JDMV`!Z+!0hpl,t!epcM1ol-C<H]]sI-S>QW<*K?gI?$+)!<>nAW_K^^TDMae$!L?NFqs!M(=<N%VTeem#dQm[#_["K<o'jHGR0T%6l3#nJ@/;WGkHlLL5\bQ<jn@t_;BqQT+ENk<"]+@]gFAt^)2663_Vj0l14Oa].EF!b"`HSSe(mS'l<c8#Ia[LNZY(a;h-s=ma3/s>9gCT-=eS'=HRZ8+DCFhCW*:;N?LCRYGP,&3FdH&"I[B_?4.r&:(0okVJ*ES"nGL(o4nJ4ZW74Dl]`+d4h0G%T;"9EPIIdilJVWk`=**"I]ssH]Wt-Z0l`oi#)2u(n^mq6hC:]lP<S]1W?QZPaFZjB#02pdq<3iU18P@_tB8*?Kl1R2/7\=)5elhO#qn&_m?<?AI/!(9XhF>rfgGD+!*5-UW6aB0.3b1T'`g8g4k(jN#&4uI>cW3^9lI\'NO9st4fQd".H)T9L*ijeLE^^.*OG5F`n$\o!b&pt4^VCfGO8^.Mhsmd%+PtuILLJ8Bk4;eU^tF2<*O*`q~>
 endstream
 endobj
 78 0 obj
 <<
 /Author (Vishal Agrawal)
-/CreationDate (D\07220270101215551\05305\04700\047)
+/CreationDate (D\07220270101215757\05305\04700\047)
 /Creator (anonymous)
 /Keywords ()
-/ModDate (D\07220270101215551\05305\04700\047)
+/ModDate (D\07220270101215757\05305\04700\047)
 /Producer (ReportLab PDF Library \055 \050opensource\051)
 /Subject (unspecified)
 /Title (Qwen3\0565\0550\0568B \200 Gated DeltaNet)
@@ -6551,67 +6551,67 @@ xref
 0000081836 00000 n 
 0000082143 00000 n 
 0000082454 00000 n 
-0000082765 00000 n 
-0000082965 00000 n 
-0000083165 00000 n 
-0000083365 00000 n 
-0000083565 00000 n 
-0000083765 00000 n 
-0000083965 00000 n 
-0000084165 00000 n 
-0000084365 00000 n 
-0000084565 00000 n 
-0000084764 00000 n 
-0000084987 00000 n 
-0000085188 00000 n 
-0000085389 00000 n 
-0000085590 00000 n 
-0000085796 00000 n 
-0000086008 00000 n 
-0000086209 00000 n 
-0000086415 00000 n 
-0000086616 00000 n 
-0000086822 00000 n 
-0000087023 00000 n 
-0000087224 00000 n 
-0000087425 00000 n 
-0000087626 00000 n 
-0000087851 00000 n 
-0000091656 00000 n 
-0000091984 00000 n 
-0000092143 00000 n 
-0000092517 00000 n 
-0000092781 00000 n 
-0000093074 00000 n 
-0000095443 00000 n 
-0000095600 00000 n 
-0000095976 00000 n 
-0000096264 00000 n 
-0000096567 00000 n 
-0000098301 00000 n 
-0000098457 00000 n 
-0000098770 00000 n 
-0000098798 00000 n 
-0000099032 00000 n 
-0000099475 00000 n 
-0000099632 00000 n 
-0000099991 00000 n 
-0000100105 00000 n 
-0000100369 00000 n 
-0000102086 00000 n 
-0000102245 00000 n 
-0000102557 00000 n 
-0000102586 00000 n 
-0000102821 00000 n 
-0000103396 00000 n 
-0000221816 00000 n 
+0000082782 00000 n 
+0000082982 00000 n 
+0000083182 00000 n 
+0000083382 00000 n 
+0000083582 00000 n 
+0000083782 00000 n 
+0000083982 00000 n 
+0000084182 00000 n 
+0000084382 00000 n 
+0000084582 00000 n 
+0000084781 00000 n 
+0000085004 00000 n 
+0000085205 00000 n 
+0000085406 00000 n 
+0000085607 00000 n 
+0000085813 00000 n 
+0000086025 00000 n 
+0000086226 00000 n 
+0000086432 00000 n 
+0000086633 00000 n 
+0000086839 00000 n 
+0000087040 00000 n 
+0000087241 00000 n 
+0000087442 00000 n 
+0000087643 00000 n 
+0000087868 00000 n 
+0000092063 00000 n 
+0000092391 00000 n 
+0000092550 00000 n 
+0000092924 00000 n 
+0000093188 00000 n 
+0000093481 00000 n 
+0000095850 00000 n 
+0000096007 00000 n 
+0000096383 00000 n 
+0000096671 00000 n 
+0000096974 00000 n 
+0000098708 00000 n 
+0000098864 00000 n 
+0000099177 00000 n 
+0000099205 00000 n 
+0000099439 00000 n 
+0000099882 00000 n 
+0000100039 00000 n 
+0000100398 00000 n 
+0000100512 00000 n 
+0000100776 00000 n 
+0000102493 00000 n 
+0000102652 00000 n 
+0000102964 00000 n 
+0000102993 00000 n 
+0000103228 00000 n 
+0000103803 00000 n 
+0000222223 00000 n 
 trailer
 <<
 /Size 106
 /Root 1 0 R
 /Info 78 0 R
-/ID [ <256f6a40991ff3cdad6a03f27da0cb95> <256f6a40991ff3cdad6a03f27da0cb95> ]
+/ID [ <3e86dc727aa97960e8cafe94251f4dad> <3e86dc727aa97960e8cafe94251f4dad> ]
 >>
 startxref
-224144
+224551
 %%EOF
