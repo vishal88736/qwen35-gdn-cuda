@@ -3186,6 +3186,33 @@ __global__ void inc_pos_win_kernel(int32_t* __restrict__ pos_buf, int32_t* __res
     win_pos[0] = (w == GDN_WIN_W) ? 0 : w;
 }
 
+
+// Kernel-local PTX L2 cache eviction hints (Ada sm_89 / Ampere sm_80+; zero process-global state).
+__device__ __forceinline__ uint4 ld_global_evict_last_u4(const void* p) {
+    uint4 v;
+    asm volatile(
+        "{\n"
+        "  .reg .b64 policy;\n"
+        "  createpolicy.fractional.L2::evict_last.b64 policy, 1.0;\n"
+        "  ld.global.L2::cache_hint.v4.u32 {%0, %1, %2, %3}, [%4], policy;\n"
+        "}\n"
+        : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w)
+        : "l"(p)
+    );
+    return v;
+}
+
+__device__ __forceinline__ void st_global_evict_last_u4(void* p, uint4 v) {
+    asm volatile(
+        "{\n"
+        "  .reg .b64 policy;\n"
+        "  createpolicy.fractional.L2::evict_last.b64 policy, 1.0;\n"
+        "  st.global.L2::cache_hint.v4.u32 [%0], {%1, %2, %3, %4}, policy;\n"
+        "}\n"
+        :: "l"(p), "r"(v.x), "r"(v.y), "r"(v.z), "r"(v.w)
+    );
+}
+
 __device__ __forceinline__ __nv_bfloat162 conv1d_pair_bf16_mega(
     const __nv_bfloat16* __restrict__ packed,
     __nv_bfloat16* __restrict__ conv_state,
@@ -3194,11 +3221,12 @@ __device__ __forceinline__ __nv_bfloat162 conv1d_pair_bf16_mega(
 ) {
     const int64_t bc = b * C + c;
     const __nv_bfloat162 x2 = *reinterpret_cast<const __nv_bfloat162*>(packed + b * row_stride + c);
-    bf16x8 st = *reinterpret_cast<const bf16x8*>(conv_state + bc * 4);
+    const uint4 st_u = ld_global_evict_last_u4(conv_state + bc * 4);
+    bf16x8 st = *reinterpret_cast<const bf16x8*>(&st_u);
     const bf16x8 wt = *reinterpret_cast<const bf16x8*>(conv_w + static_cast<int64_t>(c) * 4);
     st.v[0] = st.v[1]; st.v[1] = st.v[2]; st.v[2] = st.v[3]; st.v[3] = __low2bfloat16(x2);
     st.v[4] = st.v[5]; st.v[5] = st.v[6]; st.v[6] = st.v[7]; st.v[7] = __high2bfloat16(x2);
-    *reinterpret_cast<bf16x8*>(conv_state + bc * 4) = st;
+    st_global_evict_last_u4(conv_state + bc * 4, *reinterpret_cast<const uint4*>(&st));
     const __nv_bfloat162* sp = reinterpret_cast<const __nv_bfloat162*>(st.v);
     const __nv_bfloat162* wp = reinterpret_cast<const __nv_bfloat162*>(wt.v);
     const float2 s01 = __bfloat1622float2(sp[0]), s23 = __bfloat1622float2(sp[1]);
@@ -3283,7 +3311,7 @@ __global__ void gdn_mega_fp16_b1_kernel(
     #pragma unroll
     for (int r = 0; r < R; ++r) {
         const int k_idx = ky + r * KY;
-        const uint4 sp = *reinterpret_cast<const uint4*>(S_head + k_idx * D + v_col);
+        const uint4 sp = ld_global_evict_last_u4(S_head + k_idx * D + v_col);
         const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&sp.x));
         const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&sp.y));
         const float2 f2 = __half22float2(*reinterpret_cast<const __half2*>(&sp.z));
@@ -3333,7 +3361,7 @@ __global__ void gdn_mega_fp16_b1_kernel(
         hp[1] = __floats2half2_rn(rS[r][2], rS[r][3]);
         hp[2] = __floats2half2_rn(rS[r][4], rS[r][5]);
         hp[3] = __floats2half2_rn(rS[r][6], rS[r][7]);
-        *reinterpret_cast<uint4*>(S_head + k_idx * D + v_col) = out_s;
+        st_global_evict_last_u4(S_head + k_idx * D + v_col, out_s);
     }
     __syncthreads();
     #pragma unroll

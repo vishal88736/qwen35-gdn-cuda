@@ -655,7 +655,7 @@ extern "C" int gdn_win32_flush_all18_fp10_launch(
 ) {
     const int total_bh = n_gdn * B * 16;
     if (total_bh <= 0) return 0;
-    const int grid = (total_bh < 256) ? total_bh : 256;
+    const int grid = (total_bh < 512) ? total_bh : 512;
     gdn_win32_flush_all18_fpn_mma_kernel<10><<<static_cast<unsigned int>(grid), 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
         reinterpret_cast<uint8_t*>(s0_hi), reinterpret_cast<uint8_t*>(s0_lo), reinterpret_cast<uint8_t*>(s0_eb),
         reinterpret_cast<const __half*>(win_k_all), reinterpret_cast<const __half*>(win_u_all),
@@ -669,7 +669,7 @@ extern "C" int gdn_win32_flush_all18_fp12_launch(
 ) {
     const int total_bh = n_gdn * B * 16;
     if (total_bh <= 0) return 0;
-    const int grid = (total_bh < 256) ? total_bh : 256;
+    const int grid = (total_bh < 512) ? total_bh : 512;
     gdn_win32_flush_all18_fpn_mma_kernel<12><<<static_cast<unsigned int>(grid), 128, 0, reinterpret_cast<cudaStream_t>(stream)>>>(
         reinterpret_cast<uint8_t*>(s0_hi), reinterpret_cast<uint8_t*>(s0_lo), reinterpret_cast<uint8_t*>(s0_eb),
         reinterpret_cast<const __half*>(win_k_all), reinterpret_cast<const __half*>(win_u_all),
