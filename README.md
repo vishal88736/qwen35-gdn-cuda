@@ -1,6 +1,6 @@
 # Qwen3.5-0.8B inference with CUDA and Triton
 
-[Technical report](docs/Qwen-GDN-Research.pdf) · [Submission](my_submission/) · [One-page guides](my_submission/docs/) · [Validation data](docs/validation.json)
+[Video walkthrough (2:39)](https://github.com/vishal88736/qwen35-gdn-cuda/releases/tag/project-demo) · [Technical report](docs/Qwen-GDN-Research.pdf) · [Submission](my_submission/) · [One-page guides](my_submission/docs/) · [Validation data](docs/validation.json)
 
 **Stage 37 · `s37_base`** measured **9.81×** in the original NVIDIA L40S evaluation and **8.98×** on an independent repeat. Both passed all 58 kernel cases and matched 98.83% of development positions. The original run also passed seven accuracy groups. NVIDIA L4 performance and peak memory remain unverified.
 
